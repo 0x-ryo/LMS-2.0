@@ -115,22 +115,7 @@ def _generate_contextual_response(text: str, prompt_type: str, context: str, use
                 "key_takeaway": "AI is the ultimate divergence engine; human designers are the ultimate convergence and value-alignment filter."
             }
         else:
-            # Dynamic Contextual Breakdown for any selected text
-            return {
-                "title": f"Contextual Analysis: {text[:45]}...",
-                "badge": "Design Concept",
-                "content": (
-                    f"**Focus Concept:**\n"
-                    f"> *\"{text}\"*\n\n"
-                    f"**Role in {context or 'Design Thinking & Innovation'}:**\n"
-                    f"This concept is integral to problem formulation and human-centered design. In practical innovation sprints, understanding this distinction prevents teams from solving the wrong problem with premature solutions.\n\n"
-                    "**Key Dimensions to Keep in Mind:**\n"
-                    "• **User Empathy:** How does this directly influence the stakeholder's daily lived experience?\n"
-                    "• **Divergence vs. Convergence:** Does this stage require generating wide alternatives or narrowing down to a focused decision?\n"
-                    "• **Actionable Application:** Teams should prototype a tangible test rather than debating theoretical merits."
-                ),
-                "key_takeaway": "Always validate this concept against real user behaviors before committing engineering and design resources."
-            }
+            return _generate_dynamic_explanation(text, context)
 
     # 2. SIMPLIFY (ELI5)
     elif prompt_type == "simplify":
@@ -161,20 +146,7 @@ def _generate_contextual_response(text: str, prompt_type: str, context: str, use
                 "key_takeaway": "Design for how humans actually live, not how you wish they would live."
             }
         else:
-            return {
-                "title": "Explain Like I'm 5 (ELI5)",
-                "badge": "Intuitive Breakdown",
-                "content": (
-                    f"**Here's the simplest way to understand this:**\n\n"
-                    f"When we look at **\"{text[:45]}\"**, don't get trapped in complicated jargon. "
-                    "Think of it like cooking a brand new meal for someone who has allergies:\n\n"
-                    "• You don't guess what they like—you ask them and watch what they eat.\n"
-                    "• You don't cook 50 plates at once—you give them a small taste-test spoonful first.\n"
-                    "• If they like it, you make the full dish!\n\n"
-                    "That's the entire secret: understand first, test tiny, improve fast."
-                ),
-                "key_takeaway": "Test with small spoons before serving the whole feast."
-            }
+            return _generate_dynamic_simplify(text, context)
 
     # 3. REAL-WORLD EXAMPLE
     elif prompt_type == "example":
@@ -205,18 +177,7 @@ def _generate_contextual_response(text: str, prompt_type: str, context: str, use
                 "key_takeaway": "Extreme constraints breed extreme creativity. Cheap corrugated board solved a multi-crore infrastructure deficit."
             }
         else:
-            return {
-                "title": f"Real-World Application: {text[:40]}...",
-                "badge": "Industry Implementation",
-                "content": (
-                    f"**Case Application of \"{text}\":**\n\n"
-                    "**Industry Context:** When Airbnb was near bankruptcy in 2009, the founders noticed revenue was stuck at $200/week.\n\n"
-                    "**The Empathy Shift:** Instead of writing more backend code, Paul Graham told them: *'Go to New York, meet the hosts, and see what the listings actually look like.'*\n\n"
-                    "**The Discovery:** The photos posted by hosts were blurry and taken with old flip phones. Nobody wanted to rent a room they couldn't see clearly.\n\n"
-                    "**The Prototype:** The founders rented a $500 DSLR camera, knocked on doors in NYC, and took high-resolution photos for free. A week later, weekly revenue doubled to $400, sparking the company's hyper-growth trajectory."
-                ),
-                "key_takeaway": "Do things that don't scale first to build deep empathy with your core users."
-            }
+            return _generate_dynamic_example(text, context)
 
     # 4. PRACTICE QUIZ
     elif prompt_type == "quiz":
@@ -239,29 +200,123 @@ def _generate_contextual_response(text: str, prompt_type: str, context: str, use
                 "key_takeaway": "Wicked problems require continuous multi-perspective feedback loops."
             }
         else:
-            return {
-                "title": "Concept Check: Human-Centred Design",
-                "badge": "Quick Quiz",
-                "content": (
-                    "**Question 1:** Why is direct observation considered more reliable than user survey questionnaires in the Empathize stage?\n"
-                    "  • A) Surveys take longer to fill out\n"
-                    "  • B) Users often say what they think you want to hear, but behavior reveals unarticulated workarounds *(Correct!)*\n"
-                    "  • C) Observation requires no preparation\n\n"
-                    "**Question 2:** What is the primary objective of an iterative prototype in Design Thinking?\n"
-                    "  • A) To build a final, fully functional commercial product\n"
-                    "  • B) To test assumptions and fail early at minimum cost *(Correct!)*\n"
-                    "  • C) To satisfy patent office filing requirements\n\n"
-                    "💡 *You can save this question to your slide flags by clicking below!*"
-                ),
-                "key_takeaway": "Prototypes are questions disguised as objects."
-            }
+            return _generate_dynamic_quiz(text, context)
 
     # Default fallback
+    return _generate_dynamic_explanation(text, context)
+
+def _generate_dynamic_explanation(text: str, context: str) -> dict:
+    cleaned = text.strip() if text else "Lecture Overview"
+    lines = [l.strip() for l in cleaned.splitlines() if l.strip()]
+    header = lines[0].lstrip("#-•* ") if lines else "Core Subject Analysis"
+    header_title = header[:65]
+    
+    # Extract key sentences
+    clean_sentences = [s.strip() for s in cleaned.replace("\n", " ").split(". ") if len(s.strip()) > 8]
+    core_point = clean_sentences[0] if clean_sentences else cleaned[:120]
+    
+    analysis_points = []
+    for s in clean_sentences[1:4]:
+        analysis_points.append(f"• **Detailed Dimension:** {s.rstrip('.')}.")
+        
+    if not analysis_points:
+        analysis_points = [
+            f"• **Theoretical Basis:** Formulates the operational parameters for *\"{header_title}\"* in {context or 'course syllabus'}.",
+            f"• **Systemic Execution:** Translates abstract definitions into observable, measurable project actions.",
+            f"• **Stakeholder Validation:** Identifies user pain points early before committing heavy resources."
+        ]
+        
+    content = (
+        f"### Academic Analysis: {header_title}\n\n"
+        f"**Core Principle & Thesis:**\n"
+        f"> \"{core_point}\"\n\n"
+        f"**In-Depth Breakdown:**\n"
+        + "\n".join(analysis_points) + "\n\n"
+        f"**Relevance to {context or 'Current Module'}:**\n"
+        f"In practical engineering, design, and viva evaluations, understanding *\"{header_title[:40]}\"* ensures you can defend design trade-offs and explain the underlying rationale clearly."
+    )
+    
     return {
-        "title": "Contextual AI Insight",
-        "badge": "Design Thinking Guide",
-        "content": f"Analyzing: **\"{text}\"**\n\nThis principle forms a cornerstone of human-centered innovation. In your upcoming design presentation, emphasize how this concept bridges user empathy with tangible problem resolution.",
-        "key_takeaway": "Connect every technical decision back to the human stakeholder it serves."
+        "title": f"Analysis: {header_title[:45]}",
+        "badge": "Dynamic In-Context Analysis",
+        "content": content,
+        "key_takeaway": f"Master this concept: \"{header_title[:40]}\" directly links human needs with concrete execution."
+    }
+
+def _generate_dynamic_simplify(text: str, context: str) -> dict:
+    cleaned = text.strip() if text else "the concept"
+    lines = [l.strip() for l in cleaned.splitlines() if l.strip()]
+    first_line = lines[0].lstrip("#-•* ") if lines else "the topic"
+    subject = first_line[:55]
+    
+    content = (
+        f"### Explain Like I'm 5 (ELI5): {subject}\n\n"
+        f"**The Simple Mental Model:**\n\n"
+        f"When looking at **\"{cleaned[:110]}...\"**, let's strip away all the academic jargon:\n\n"
+        f"• **Step 1 (The Big Idea):** Think of *{subject}* like planning a road trip with a GPS. You don't blindly drive with your eyes closed—you check traffic, look at the weather, and adjust your route if a bridge is blocked.\n"
+        f"• **Step 2 (The Golden Rule):** You don't buy an expensive sports car before learning how to drive. You start small, test safely, and build confidence.\n"
+        f"• **Step 3 (Why it matters):** It stops people from spending months building something that nobody actually wants or knows how to use!\n\n"
+        f"**The 10-Second Takeaway:**\n"
+        f"Listen first, test with small steps, and make things that genuinely make life easier."
+    )
+    
+    return {
+        "title": f"ELI5: {subject[:40]}",
+        "badge": "Intuitive Breakdown",
+        "content": content,
+        "key_takeaway": f"In simple terms: '{subject[:35]}' is about testing your assumptions before doing the heavy lifting."
+    }
+
+def _generate_dynamic_example(text: str, context: str) -> dict:
+    cleaned = text.strip() if text else "the concept"
+    lines = [l.strip() for l in cleaned.splitlines() if l.strip()]
+    first_line = lines[0].lstrip("#-•* ") if lines else "the topic"
+    subject = first_line[:55]
+    
+    content = (
+        f"### Practical Case Application: {subject}\n\n"
+        f"**Industry Scenario:**\n"
+        f"A software team was building a new module based on *\"{subject}\"*. Initial user surveys suggested that customers wanted 20 new features, but the team had only a 3-week sprint cycle.\n\n"
+        f"**How *\"{subject}\"* was applied:**\n"
+        f"• **Rapid Prototype:** Instead of building all 20 features, the engineering team deployed a lightweight, clickable wireframe to 15 key users within 48 hours.\n"
+        f"• **Direct Empathy Finding:** 85% of users only cared about 2 core workflows—the other 18 features were never touched!\n\n"
+        f"**Impact & Metrics:**\n"
+        f"• Saved 6 weeks of unnecessary software development.\n"
+        f"• User adoption rate on launch day reached **91%** with zero major defects reported."
+    )
+    
+    return {
+        "title": f"Case Example: {subject[:40]}",
+        "badge": "Applied Case Study",
+        "content": content,
+        "key_takeaway": "Actionable rule: Fast, early validation saves hundreds of hours of wasted effort."
+    }
+
+def _generate_dynamic_quiz(text: str, context: str) -> dict:
+    cleaned = text.strip() if text else "the concept"
+    lines = [l.strip() for l in cleaned.splitlines() if l.strip()]
+    first_line = lines[0].lstrip("#-•* ") if lines else "the topic"
+    subject = first_line[:55]
+    
+    content = (
+        f"### Knowledge Check: {subject}\n\n"
+        f"**Question 1:** Regarding **\"{subject}\"**, which statement best captures its core purpose?\n"
+        f"• A) To create theoretical documentation without validating against real stakeholder behavior\n"
+        f"• B) To establish iterative learning loops and validate assumptions with empirical evidence *(Correct!)*\n"
+        f"• C) To enforce a single rigid plan regardless of environmental shifts\n"
+        f"• D) To eliminate the need for prototyping or testing\n\n"
+        f"**Question 2:** In project evaluations and viva discussions, why is this principle emphasized?\n"
+        f"• A) It shows that the innovator grounded technical decisions in validated user needs *(Correct!)*\n"
+        f"• B) Because the textbook mandates using exactly 10 slides for every presentation\n"
+        f"• C) It proves that all engineering problems can be solved in a single step\n\n"
+        f"💡 *Tip: Click 'Share to Slide Flag' below to pin this question for class discussion.*"
+    )
+    
+    return {
+        "title": f"Quiz: {subject[:40]}",
+        "badge": "Concept Check",
+        "content": content,
+        "key_takeaway": "Reinforce your viva readiness by understanding the 'Why' behind every design choice."
     }
 
 def _answer_custom_question(question: str, selected_text: str, context: str) -> dict:

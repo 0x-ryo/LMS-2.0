@@ -8,10 +8,12 @@ let state = {
   currentMaterial: null,
   currentSlideIndex: 0,
   pinMode: false,
+  viewMode: 'interactive', // 'interactive' or 'direct'
   selectedTextForAI: "",
   activeDMRecipient: null,
   pendingFlagCoords: { x: 50, y: 50 },
   pendingFlagAttachment: null,
+  pendingUploadFile: null,
   socket: null,
   isRecordingVoice: false,
   recordedVoiceUrl: null,
@@ -236,6 +238,16 @@ async function handleCustomLogin(e) {
 function openDocUploadModal() {
   const modal = document.getElementById("docUploadModal");
   modal.classList.remove("hidden");
+  state.pendingUploadFile = null;
+  const filePicker = document.getElementById("localFilePicker");
+  if (filePicker) filePicker.value = "";
+  const fileInfoBadge = document.getElementById("selectedFileInfoBadge");
+  if (fileInfoBadge) fileInfoBadge.classList.add("hidden");
+  const docContent = document.getElementById("docUploadContent");
+  if (docContent) docContent.value = "";
+  const titleInput = document.getElementById("docUploadTitle");
+  if (titleInput) titleInput.value = "";
+  
   const courseSel = document.getElementById("docUploadCourseSelect");
   courseSel.innerHTML = "";
   if (state.courses) {
@@ -249,25 +261,61 @@ function openDocUploadModal() {
       courseSel.appendChild(opt);
     });
   }
+  if (typeof lucide !== "undefined") lucide.createIcons();
 }
 
 function closeDocUploadModal() {
+  state.pendingUploadFile = null;
   document.getElementById("docUploadModal").classList.add("hidden");
 }
 
 function readLocalFile(e) {
   const file = e.target.files[0];
   if (!file) return;
+  
+  state.pendingUploadFile = file;
   const titleInput = document.getElementById("docUploadTitle");
-  if (!titleInput.value) {
+  if (titleInput && !titleInput.value) {
     titleInput.value = file.name.replace(/\.[^/.]+$/, "");
   }
-  const reader = new FileReader();
-  reader.onload = function(event) {
-    document.getElementById("docUploadContent").value = event.target.result;
-    showToast(`Loaded ${file.name} into document editor!`, "success");
-  };
-  reader.readAsText(file);
+  
+  const fileInfoBadge = document.getElementById("selectedFileInfoBadge");
+  const fileNameText = document.getElementById("selectedFileNameText");
+  const fileSizeText = document.getElementById("selectedFileSizeText");
+  
+  if (fileInfoBadge && fileNameText && fileSizeText) {
+    fileNameText.textContent = file.name;
+    const sizeKB = (file.size / 1024).toFixed(1);
+    fileSizeText.textContent = sizeKB > 1024 ? `${(sizeKB / 1024).toFixed(2)} MB` : `${sizeKB} KB`;
+    fileInfoBadge.classList.remove("hidden");
+  }
+  
+  // If it's a plain text/markdown file, preview in textarea
+  if (file.type === "text/plain" || file.name.endsWith(".txt") || file.name.endsWith(".md")) {
+    const reader = new FileReader();
+    reader.onload = function(event) {
+      const docContent = document.getElementById("docUploadContent");
+      if (docContent) docContent.value = event.target.result;
+    };
+    reader.readAsText(file);
+  } else {
+    // For PDF files, do not read as text (prevents binary gibberish!)
+    const docContent = document.getElementById("docUploadContent");
+    if (docContent) docContent.value = `[Document: ${file.name}] Attached for direct parsing and interactive slide generation.`;
+  }
+  
+  showToast(`Attached ${file.name}!`, "success");
+  if (typeof lucide !== "undefined") lucide.createIcons();
+}
+
+function clearSelectedUploadFile() {
+  state.pendingUploadFile = null;
+  const filePicker = document.getElementById("localFilePicker");
+  if (filePicker) filePicker.value = "";
+  const fileInfoBadge = document.getElementById("selectedFileInfoBadge");
+  if (fileInfoBadge) fileInfoBadge.classList.add("hidden");
+  const docContent = document.getElementById("docUploadContent");
+  if (docContent) docContent.value = "";
 }
 
 async function handleDocumentUpload(e) {
@@ -284,34 +332,70 @@ async function handleDocumentUpload(e) {
     }
   }
 
-  if (!title || !docContent) {
-    showToast("Please provide both title and document content", "error");
+  if (!title) {
+    showToast("Please enter a document title", "error");
     return;
   }
 
+  const submitBtn = e.target.querySelector('button[type="submit"]');
+  const originalBtnText = submitBtn ? submitBtn.innerHTML : "Upload";
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = `<span class="flex items-center gap-1.5"><div class="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> Processing & Uploading...</span>`;
+  }
+
   try {
-    const res = await fetch("/api/materials/upload_document", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        course_id: courseId,
-        title: title,
-        type: type,
-        document_text: docContent
-      })
-    });
-    const data = await res.json();
+    let res, data;
+    if (state.pendingUploadFile) {
+      const formData = new FormData();
+      formData.append("course_id", courseId);
+      formData.append("title", title);
+      formData.append("type", type);
+      formData.append("file", state.pendingUploadFile);
+
+      res = await fetch("/api/materials/upload_file", {
+        method: "POST",
+        body: formData
+      });
+      data = await res.json();
+    } else {
+      if (!docContent) {
+        showToast("Please attach a file or enter document content", "error");
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = originalBtnText;
+        }
+        return;
+      }
+      res = await fetch("/api/materials/upload_document", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          course_id: courseId,
+          title: title,
+          type: type,
+          document_text: docContent
+        })
+      });
+      data = await res.json();
+    }
+
     if (res.ok) {
       closeDocUploadModal();
-      showToast(`Document uploaded successfully (${data.slides_count} pages created)!`, "success");
-      // Reload course materials and select new document
-      await selectCourse(courseId);
-      await loadMaterialDetail(data.material_id);
+      showToast(`Document uploaded successfully (${data.slides_count || 1} pages)!`, "success");
+      // Immediately select the course and the newly created material with NO REFRESH!
+      await selectCourse(courseId, data.material_id);
     } else {
       showToast(data.detail || "Upload failed", "error");
     }
   } catch (err) {
+    console.error("Upload error:", err);
     showToast("Error uploading document", "error");
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = originalBtnText;
+    }
   }
 }
 
@@ -402,7 +486,7 @@ async function onCourseChange() {
   await selectCourse(select.value);
 }
 
-async function selectCourse(courseId) {
+async function selectCourse(courseId, targetMaterialId = null) {
   const res = await fetch(`/api/courses/${courseId}`);
   state.currentCourse = await res.json();
 
@@ -413,7 +497,15 @@ async function selectCourse(courseId) {
 
   renderMaterialsList();
   if (state.currentCourse.materials.length > 0) {
-    await selectMaterial(state.currentCourse.materials[0].id);
+    const matToSelect = (targetMaterialId && state.currentCourse.materials.some(m => m.id === targetMaterialId))
+      ? targetMaterialId
+      : state.currentCourse.materials[0].id;
+    await selectMaterial(matToSelect);
+  } else {
+    state.currentMaterial = null;
+    document.getElementById("activeMaterialTitle").textContent = "No Materials Added";
+    document.getElementById("slideHeadline").textContent = "No materials available";
+    document.getElementById("slideBody").innerHTML = `<p class="text-slate-400 text-sm py-12 text-center">Click <b>Upload Document</b> above to add lecture slides or reading materials.</p>`;
   }
 }
 
@@ -423,24 +515,61 @@ function renderMaterialsList() {
 
   state.currentCourse.materials.forEach(m => {
     const isSelected = state.currentMaterial && state.currentMaterial.id === m.id;
-    const btn = document.createElement("button");
-    btn.onclick = () => selectMaterial(m.id);
-    btn.className = `w-full text-left p-2.5 rounded-xl text-xs font-semibold flex items-center justify-between transition ${
+    const item = document.createElement("div");
+    item.className = `group w-full flex items-center justify-between p-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
       isSelected ? 'bg-indigo-50 text-indigo-700 shadow-xs' : 'text-slate-600 hover:bg-slate-50'
     }`;
+    item.onclick = () => selectMaterial(m.id);
 
-    const iconName = m.type === "slides" ? "presentation" : m.type === "video" ? "video" : "file-text";
+    const isPdf = m.file_url && m.file_url.toLowerCase().endsWith(".pdf");
+    const iconName = isPdf ? "file-text" : m.type === "slides" ? "presentation" : "file-text";
 
-    btn.innerHTML = `
-      <div class="flex items-center gap-2 truncate">
-        <i data-lucide="${iconName}" class="w-4 h-4 shrink-0 text-indigo-500"></i>
-        <span class="truncate">${m.title}</span>
+    item.innerHTML = `
+      <div class="flex items-center gap-2 truncate flex-1 min-w-0 pr-1">
+        <i data-lucide="${iconName}" class="w-4 h-4 shrink-0 ${isSelected ? 'text-indigo-600' : 'text-slate-400'}"></i>
+        <span class="truncate" title="${m.title}">${m.title}</span>
       </div>
-      ${m.flag_count > 0 ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 shrink-0 flex items-center gap-0.5"><i data-lucide="flag" class="w-2.5 h-2.5"></i>${m.flag_count}</span>` : ''}
+      <div class="flex items-center gap-1.5 shrink-0">
+        ${m.flag_count > 0 ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 shrink-0 flex items-center gap-0.5"><i data-lucide="flag" class="w-2.5 h-2.5"></i>${m.flag_count}</span>` : ''}
+        <button onclick="deleteMaterial('${m.id}', '${m.title.replace(/'/g, "\\'")}', event)" class="opacity-0 group-hover:opacity-100 p-1 hover:bg-rose-100 text-slate-400 hover:text-rose-600 rounded-lg transition" title="Delete Material">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
     `;
-    container.appendChild(btn);
+    container.appendChild(item);
   });
   lucide.createIcons();
+}
+
+async function deleteMaterial(materialId, title, e) {
+  if (e) e.stopPropagation();
+  if (!confirm(`Are you sure you want to delete "${title}"? This will permanently delete this document and all its flags.`)) {
+    return;
+  }
+  try {
+    const res = await fetch(`/api/materials/${materialId}`, { method: "DELETE" });
+    if (res.ok) {
+      showToast(`Deleted "${title}"`, "info");
+      if (state.currentCourse) {
+        state.currentCourse.materials = state.currentCourse.materials.filter(m => m.id !== materialId);
+        renderMaterialsList();
+        if (state.currentMaterial && state.currentMaterial.id === materialId) {
+          if (state.currentCourse.materials.length > 0) {
+            await selectMaterial(state.currentCourse.materials[0].id);
+          } else {
+            state.currentMaterial = null;
+            document.getElementById("activeMaterialTitle").textContent = "No Materials";
+            document.getElementById("slideHeadline").textContent = "No materials available in this subject";
+            document.getElementById("slideBody").innerHTML = `<p class="text-slate-400 text-sm py-12 text-center">Click <b>Upload Document</b> above to add lecture slides or reading materials.</p>`;
+          }
+        }
+      }
+    } else {
+      showToast("Failed to delete material", "error");
+    }
+  } catch (err) {
+    showToast("Error deleting material", "error");
+  }
 }
 
 async function selectMaterial(materialId) {
@@ -450,25 +579,65 @@ async function selectMaterial(materialId) {
 async function loadMaterialDetail(materialId) {
   const res = await fetch(`/api/materials/${materialId}`);
   state.currentMaterial = await res.json();
+  state.selectedTextForAI = "";
 
   document.getElementById("activeMaterialTitle").textContent = state.currentMaterial.title;
   document.getElementById("materialTypeBadge").textContent = state.currentMaterial.type;
 
+  // Setup Direct File Viewer Controls if file_url exists
+  const toggleGroup = document.getElementById("fileViewToggleGroup");
+  const directIframe = document.getElementById("directDocIframe");
+  const directLink = document.getElementById("directDocExternalLink");
+  const directTitle = document.getElementById("directDocTitle");
+
+  if (state.currentMaterial.file_url) {
+    if (toggleGroup) toggleGroup.classList.remove("hidden");
+    if (directIframe) directIframe.src = state.currentMaterial.file_url;
+    if (directLink) directLink.href = state.currentMaterial.file_url;
+    if (directTitle) directTitle.textContent = state.currentMaterial.title;
+  } else {
+    if (toggleGroup) toggleGroup.classList.add("hidden");
+    state.viewMode = "interactive";
+  }
+
   state.currentSlideIndex = 0;
   renderMaterialsList();
-  renderViewerStage();
+  setViewMode(state.viewMode || "interactive");
   renderFlagsSidebar();
   updateHeaderHeatmapCount();
 }
 
+function setViewMode(mode) {
+  state.viewMode = mode;
+  const slideCard = document.getElementById("slideCanvasCard");
+  const directCard = document.getElementById("directFileViewerCard");
+  const interactiveBtn = document.getElementById("viewInteractiveBtn");
+  const directBtn = document.getElementById("viewDirectBtn");
+  const slideControls = document.getElementById("slideControls");
+  const pinModeBtn = document.getElementById("pinModeBtn");
+
+  if (mode === "direct" && state.currentMaterial && state.currentMaterial.file_url) {
+    if (slideCard) slideCard.classList.add("hidden");
+    if (directCard) directCard.classList.remove("hidden");
+    if (slideControls) slideControls.classList.add("hidden");
+    if (pinModeBtn) pinModeBtn.classList.add("hidden");
+    if (interactiveBtn) interactiveBtn.className = "px-2.5 py-1 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 flex items-center gap-1 transition";
+    if (directBtn) directBtn.className = "px-2.5 py-1 text-xs font-bold rounded-md bg-white text-indigo-700 shadow-xs flex items-center gap-1 transition";
+  } else {
+    if (slideCard) slideCard.classList.remove("hidden");
+    if (directCard) directCard.classList.add("hidden");
+    if (slideControls) slideControls.classList.remove("hidden");
+    if (pinModeBtn) pinModeBtn.classList.remove("hidden");
+    if (interactiveBtn) interactiveBtn.className = "px-2.5 py-1 text-xs font-bold rounded-md bg-white text-indigo-700 shadow-xs flex items-center gap-1 transition";
+    if (directBtn) directBtn.className = "px-2.5 py-1 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 flex items-center gap-1 transition";
+    renderCurrentSlide();
+  }
+  if (typeof lucide !== "undefined") lucide.createIcons();
+}
+
 // --- Viewer Stage Controller (Slides & Reading Docs) ---
 function renderViewerStage() {
-  const slideCard = document.getElementById("slideCanvasCard");
-  const slideControls = document.getElementById("slideControls");
-
-  if (slideCard) slideCard.classList.remove("hidden");
-  if (slideControls) slideControls.classList.remove("hidden");
-  renderCurrentSlide();
+  setViewMode(state.viewMode || "interactive");
 }
 
 function renderVideoStage() {
@@ -597,6 +766,9 @@ function renderCurrentSlide() {
 function prevSlide() {
   if (state.currentSlideIndex > 0) {
     state.currentSlideIndex--;
+    state.selectedTextForAI = "";
+    const menu = document.getElementById("selectionMenu");
+    if (menu) menu.classList.add("hidden");
     renderCurrentSlide();
     renderFlagsSidebar();
   }
@@ -605,6 +777,9 @@ function prevSlide() {
 function nextSlide() {
   if (state.currentSlideIndex < state.currentMaterial.content.length - 1) {
     state.currentSlideIndex++;
+    state.selectedTextForAI = "";
+    const menu = document.getElementById("selectionMenu");
+    if (menu) menu.classList.add("hidden");
     renderCurrentSlide();
     renderFlagsSidebar();
   }
@@ -648,7 +823,15 @@ function renderCanvasPins() {
   if (!state.currentMaterial || !state.currentMaterial.flags) return;
   const currentSlideNum = state.currentSlideIndex + 1;
 
-  const flagsOnThisSlide = state.currentMaterial.flags.filter(f => f.page_or_timestamp === currentSlideNum);
+  // Deduplicate flags by ID so pins never duplicate!
+  const seenFlagIds = new Set();
+  const flagsOnThisSlide = [];
+  for (const f of state.currentMaterial.flags) {
+    if (f.page_or_timestamp === currentSlideNum && !seenFlagIds.has(f.id)) {
+      seenFlagIds.add(f.id);
+      flagsOnThisSlide.push(f);
+    }
+  }
 
   flagsOnThisSlide.forEach((f, idx) => {
     const pin = document.createElement("div");
@@ -724,13 +907,15 @@ function openAIModal(selectedText, promptType = "explain") {
   const selMenu = document.getElementById("selectionMenu");
   if (selMenu) selMenu.classList.add("hidden");
 
-  // If no text provided, grab current slide's topic & summary
+  // If no text provided, grab current slide's topic & content
   if (!selectedText || selectedText.trim().length === 0) {
     if (state.currentMaterial && state.currentMaterial.content && state.currentMaterial.content[state.currentSlideIndex]) {
       const curSlide = state.currentMaterial.content[state.currentSlideIndex];
-      selectedText = `${curSlide.title} — ${curSlide.content.replace(/[\n\r]+/g, ' ').slice(0, 140)}...`;
+      selectedText = `${curSlide.title}\n\n${curSlide.content}`;
+    } else if (state.currentMaterial) {
+      selectedText = state.currentMaterial.title;
     } else {
-      selectedText = "CSD233 · Unit 1: Design Thinking + AI";
+      selectedText = "Lecture Module Overview";
     }
   }
 
@@ -739,7 +924,12 @@ function openAIModal(selectedText, promptType = "explain") {
   if (modal) modal.classList.remove("hidden");
   
   const textDisplay = document.getElementById("aiModalSelectedText");
-  if (textDisplay) textDisplay.textContent = `"${state.selectedTextForAI}"`;
+  if (textDisplay) {
+    const preview = state.selectedTextForAI.length > 120 
+      ? state.selectedTextForAI.slice(0, 120) + "..." 
+      : state.selectedTextForAI;
+    textDisplay.textContent = `"${preview}"`;
+  }
 
   const questionInput = document.getElementById("aiCustomQuestionInput");
   if (questionInput) questionInput.value = "";
@@ -751,10 +941,13 @@ function openAIModalForCurrentSlide() {
   let contextText = "";
   if (state.currentMaterial && state.currentMaterial.content && state.currentMaterial.content[state.currentSlideIndex]) {
     const curSlide = state.currentMaterial.content[state.currentSlideIndex];
-    contextText = `${curSlide.title}: ${curSlide.content.replace(/[\n\r]+/g, ' ').slice(0, 160)}...`;
+    contextText = `${curSlide.title}\n\n${curSlide.content}`;
+  } else if (state.currentMaterial) {
+    contextText = state.currentMaterial.title;
   } else {
-    contextText = "CSD233 · Unit 1: Design Thinking + AI";
+    contextText = "Lecture Module Overview";
   }
+  state.selectedTextForAI = contextText;
   openAIModal(contextText, "explain");
 }
 
@@ -850,10 +1043,19 @@ function renderFlagsSidebar() {
   const currentSlideNum = state.currentSlideIndex + 1;
   const isVideo = state.currentMaterial.type === "video";
 
-  // Filter flags for current slide or all for video
-  const relevantFlags = isVideo 
+  // Filter flags for current slide or all for video, deduplicated by ID
+  const seenFlagIds = new Set();
+  const relevantFlags = [];
+  const rawFlags = isVideo 
     ? state.currentMaterial.flags 
     : state.currentMaterial.flags.filter(f => f.page_or_timestamp === currentSlideNum);
+
+  for (const f of rawFlags) {
+    if (!seenFlagIds.has(f.id)) {
+      seenFlagIds.add(f.id);
+      relevantFlags.push(f);
+    }
+  }
 
   document.getElementById("activeSlideFlagCount").textContent = `${relevantFlags.length} Flag${relevantFlags.length === 1 ? '' : 's'}`;
   document.getElementById("flagsHeaderSubtitle").textContent = isVideo ? "Flags across video" : `Flags on Slide ${currentSlideNum}`;
@@ -1117,6 +1319,13 @@ async function submitNewFlag(e) {
   const note = document.getElementById("flagNoteInput").value;
   const isAnonymous = document.getElementById("flagAnonymousToggle").checked ? 1 : 0;
 
+  const submitBtn = form.querySelector('button[type="submit"]');
+  const originalText = submitBtn ? submitBtn.innerText : "Post Flag";
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.innerText = "Posting...";
+  }
+
   const payload = {
     material_id: state.currentMaterial.id,
     page_or_timestamp: state.currentSlideIndex + 1,
@@ -1129,19 +1338,33 @@ async function submitNewFlag(e) {
     selected_snippet: state.pendingFlagSnippet || null
   };
 
-  const res = await fetch("/api/flags", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
+  try {
+    const res = await fetch("/api/flags", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
 
-  const createdFlag = await res.json();
-  closeFlagModal();
-  
-  state.currentMaterial.flags.unshift(createdFlag);
-  renderCanvasPins();
-  renderFlagsSidebar();
-  updateHeaderHeatmapCount();
+    const createdFlag = await res.json();
+    closeFlagModal();
+    
+    if (state.currentMaterial && state.currentMaterial.flags) {
+      if (!state.currentMaterial.flags.some(f => f.id === createdFlag.id)) {
+        state.currentMaterial.flags.unshift(createdFlag);
+        renderCanvasPins();
+        renderFlagsSidebar();
+        updateHeaderHeatmapCount();
+      }
+    }
+  } catch (err) {
+    console.error("Flag error:", err);
+    showToast("Error creating flag", "error");
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerText = originalText;
+    }
+  }
 }
 
 // --- Upload / Create Material Deck Flow ---
@@ -1429,10 +1652,13 @@ function updateHeaderHeatmapCount() {
 // --- WebSocket Event Handlers ---
 function handleIncomingFlag(flag) {
   if (state.currentMaterial && state.currentMaterial.id === flag.material_id) {
-    state.currentMaterial.flags.unshift(flag);
-    renderCanvasPins();
-    renderFlagsSidebar();
-    updateHeaderHeatmapCount();
+    if (!state.currentMaterial.flags) state.currentMaterial.flags = [];
+    if (!state.currentMaterial.flags.some(f => f.id === flag.id)) {
+      state.currentMaterial.flags.unshift(flag);
+      renderCanvasPins();
+      renderFlagsSidebar();
+      updateHeaderHeatmapCount();
+    }
   }
 }
 

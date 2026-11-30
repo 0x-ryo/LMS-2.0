@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Dict, List, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query, Body
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query, Body, UploadFile, File, Form
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -245,8 +245,8 @@ async def upload_document_file(req: DocumentFileUploadRequest):
         })
         
     cursor.execute("""
-        INSERT INTO materials (id, course_id, title, type, slide_count_or_duration, content_json, created_at, uploader_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO materials (id, course_id, title, type, slide_count_or_duration, content_json, created_at, uploader_id, file_url)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
     """, (mat_id, req.course_id, req.title, req.type, len(slides), json.dumps(slides), now, CURRENT_SESSION_USER_ID))
     
     conn.commit()
@@ -256,10 +256,159 @@ async def upload_document_file(req: DocumentFileUploadRequest):
         "type": "MATERIAL_ADDED",
         "material_id": mat_id,
         "course_id": req.course_id,
-        "title": req.title
+        "title": req.title,
+        "file_url": None
     })
     
-    return {"status": "ok", "material_id": mat_id, "slides_count": len(slides)}
+    return {"status": "ok", "material_id": mat_id, "slides_count": len(slides), "file_url": None}
+
+@app.post("/api/materials/upload_file")
+async def upload_material_file(
+    course_id: str = Form(...),
+    title: str = Form(...),
+    type: str = Form("slides"),
+    file: UploadFile = File(...)
+):
+    global CURRENT_SESSION_USER_ID
+    import pymupdf as fitz
+    
+    mat_id = f"m_{uuid.uuid4().hex[:8]}"
+    now = datetime.now().isoformat()
+    
+    uploads_dir = os.path.join(STATIC_DIR, "uploads")
+    os.makedirs(uploads_dir, exist_ok=True)
+    
+    filename = file.filename or f"upload_{mat_id}.pdf"
+    clean_name = f"{mat_id}_{filename.replace(' ', '_')}"
+    file_path = os.path.join(uploads_dir, clean_name)
+    file_bytes = await file.read()
+    
+    with open(file_path, "wb") as f_out:
+        f_out.write(file_bytes)
+        
+    file_url = f"/static/uploads/{clean_name}"
+    slides = []
+    
+    # Process PDF directly with PyMuPDF
+    if filename.lower().endswith(".pdf"):
+        try:
+            doc = fitz.open(stream=file_bytes, filetype="pdf")
+            for page_idx, page in enumerate(doc):
+                page_text = page.get_text().strip()
+                lines = [l.strip() for l in page_text.splitlines() if l.strip()]
+                page_title = lines[0][:80] if lines else f"Slide {page_idx + 1}"
+                page_content = "\n".join(lines[1:]) if len(lines) > 1 else (lines[0] if lines else f"Slide {page_idx + 1} Visual Content")
+                slides.append({
+                    "slide_num": page_idx + 1,
+                    "title": page_title,
+                    "content": page_content
+                })
+            doc.close()
+        except Exception as e:
+            print(f"[Upload] PDF extraction exception: {e}")
+            
+    # Process text/markdown files
+    elif filename.lower().endswith((".txt", ".md", ".csv", ".json")):
+        try:
+            text_str = file_bytes.decode("utf-8", errors="ignore").strip()
+            if "---" in text_str:
+                sections = text_str.split("---")
+            else:
+                paragraphs = [p.strip() for p in text_str.split("\n\n") if p.strip()]
+                sections = []
+                curr = []
+                l = 0
+                for p in paragraphs:
+                    curr.append(p)
+                    l += len(p)
+                    if l >= 500:
+                        sections.append("\n\n".join(curr))
+                        curr = []
+                        l = 0
+                if curr:
+                    sections.append("\n\n".join(curr))
+            if not sections:
+                sections = [text_str]
+            for idx, sec in enumerate(sections):
+                lines = [l.strip() for l in sec.strip().splitlines() if l.strip()]
+                slides.append({
+                    "slide_num": idx + 1,
+                    "title": (lines[0].lstrip("# ").strip())[:80] if lines else f"Page {idx + 1}",
+                    "content": "\n".join(lines[1:]) if len(lines) > 1 else (lines[0] if lines else "Document Content")
+                })
+        except Exception as e:
+            print(f"[Upload] Text extraction exception: {e}")
+            
+    if not slides:
+        slides = [{
+            "slide_num": 1,
+            "title": title,
+            "content": f"Uploaded File: {filename}\nDirect file view available."
+        }]
+        
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO materials (id, course_id, title, type, slide_count_or_duration, content_json, created_at, uploader_id, file_url)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (mat_id, course_id, title, type, len(slides), json.dumps(slides), now, CURRENT_SESSION_USER_ID, file_url))
+    conn.commit()
+    conn.close()
+    
+    await manager.broadcast({
+        "type": "MATERIAL_ADDED",
+        "material_id": mat_id,
+        "course_id": course_id,
+        "title": title,
+        "file_url": file_url
+    })
+    
+    return {
+        "status": "ok",
+        "material_id": mat_id,
+        "title": title,
+        "slides_count": len(slides),
+        "file_url": file_url
+    }
+
+@app.delete("/api/materials/{material_id}")
+async def delete_material(material_id: str):
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, course_id, file_url FROM materials WHERE id = ?", (material_id,))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Material not found")
+        
+    course_id = row["course_id"]
+    file_url = row["file_url"]
+    
+    # Cascade delete comments, flags, interactions, and material
+    cursor.execute("DELETE FROM flag_comments WHERE flag_id IN (SELECT id FROM flags WHERE material_id = ?)", (material_id,))
+    cursor.execute("DELETE FROM flags WHERE material_id = ?", (material_id,))
+    cursor.execute("DELETE FROM ai_interactions WHERE material_id = ?", (material_id,))
+    cursor.execute("DELETE FROM materials WHERE id = ?", (material_id,))
+    conn.commit()
+    conn.close()
+    
+    # Remove file from disk if local upload
+    if file_url and file_url.startswith("/static/uploads/"):
+        fname = os.path.basename(file_url)
+        disk_path = os.path.join(STATIC_DIR, "uploads", fname)
+        if os.path.exists(disk_path):
+            try:
+                os.remove(disk_path)
+            except Exception:
+                pass
+                
+    await manager.broadcast({
+        "type": "MATERIAL_DELETED",
+        "material_id": material_id,
+        "course_id": course_id
+    })
+    
+    return {"status": "ok", "deleted_material_id": material_id}
 
 # --- Users & Authentication ---
 @app.get("/api/users")
@@ -403,7 +552,7 @@ def get_course_detail(course_id: str):
         raise HTTPException(status_code=404, detail="Course not found")
 
     # Fetch course materials
-    cursor.execute("SELECT id, title, type, slide_count_or_duration, created_at FROM materials WHERE course_id = ?", (course_id,))
+    cursor.execute("SELECT id, title, type, slide_count_or_duration, created_at, file_url FROM materials WHERE course_id = ?", (course_id,))
     materials = [dict(m) for m in cursor.fetchall()]
 
     # Fetch flag count per material
@@ -494,6 +643,7 @@ def get_material(material_id: str):
         "title": row["title"],
         "type": row["type"],
         "slide_count_or_duration": row["slide_count_or_duration"],
+        "file_url": row["file_url"],
         "content": content_data,
         "flags": flags
     }

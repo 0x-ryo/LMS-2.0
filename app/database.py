@@ -55,7 +55,8 @@ def init_db(reset=True):
         slide_count_or_duration INTEGER DEFAULT 1,
         content_json TEXT, -- JSON array of slides/pages
         created_at TEXT,
-        uploader_id TEXT
+        uploader_id TEXT,
+        file_url TEXT
     );
 
     CREATE TABLE IF NOT EXISTS flags (
@@ -399,12 +400,11 @@ def seed_clean_data(conn):
 ]
 
     materials = [
-        ("m_ca2_master_deck", "c_csd233", "CSD233 CA2 Presentation: The Slide That Skips a Step (LMS 2.0 Master Deck)", "slides", len(ca2_master_slides), json.dumps(ca2_master_slides), now, None),
-        ("m_csd233_unit1", "c_csd233", "CSD233 Unit I: Design Thinking + AI (AI Life Cycle & Tools)", "slides", len(unit1_deck_slides), json.dumps(unit1_deck_slides), now, None),
-        ("m_csd233_problems", "c_csd233", "CSD233 Unit I: Kinds of Problems, VUCA & Wicked Problems", "slides", len(problems_deck_slides), json.dumps(problems_deck_slides), now, None),
-        ("m_csd233_cases", "c_csd233", "CSD233 Unit I: Empathy Mindsets & Social Innovation Case Studies", "slides", len(empathy_deck_slides), json.dumps(empathy_deck_slides), now, None)
+        ("m_csd233_unit1", "c_csd233", "CSD233 Unit I: Design Thinking + AI (AI Life Cycle & Tools)", "slides", len(unit1_deck_slides), json.dumps(unit1_deck_slides), now, None, None),
+        ("m_csd233_problems", "c_csd233", "CSD233 Unit I: Kinds of Problems, VUCA & Wicked Problems", "slides", len(problems_deck_slides), json.dumps(problems_deck_slides), now, None, None),
+        ("m_csd233_cases", "c_csd233", "CSD233 Unit I: Empathy Mindsets & Social Innovation Case Studies", "slides", len(empathy_deck_slides), json.dumps(empathy_deck_slides), now, None, None)
     ]
-    cursor.executemany("INSERT INTO materials VALUES (?, ?, ?, ?, ?, ?, ?, ?)", materials)
+    cursor.executemany("INSERT INTO materials VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", materials)
 
     # ZERO PRESET FLAGS, ZERO PRESET COMMENTS, ZERO PRESET DUMMY USERS
     conn.commit()
