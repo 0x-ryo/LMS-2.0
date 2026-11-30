@@ -74,6 +74,14 @@ class FlagCreateRequest(BaseModel):
     y_coord: float = 50.0
     flag_type: str = "confused" # confused, needs_example, fast_pace, question
     note: str
+    is_anonymous: int = 0
+    voice_note_url: Optional[str] = None
+
+class MaterialUploadRequest(BaseModel):
+    course_id: str
+    title: str
+    type: str = "slides" # 'slides' or 'notes'
+    slides_text: Optional[str] = None
 
 class FlagCommentRequest(BaseModel):
     flag_id: str
@@ -248,6 +256,11 @@ def get_material(material_id: str):
 
     content_data = json.loads(row["content_json"]) if row["content_json"] else []
 
+    # Get current user role to determine anonymous display
+    cursor.execute("SELECT role FROM users WHERE id = ?", (CURRENT_SESSION_USER_ID,))
+    curr_user_row = cursor.fetchone()
+    curr_role = curr_user_row["role"] if curr_user_row else "student"
+
     # Get flags on this material
     cursor.execute("""
         SELECT f.*, u.handle as user_handle, u.name as user_name, u.avatar as user_avatar, u.role as user_role
@@ -268,6 +281,16 @@ def get_material(material_id: str):
         """, (f["id"],))
         comments = [dict(c) for c in cursor.fetchall()]
         flag_dict = dict(f)
+        
+        # Anonymous masking logic
+        if flag_dict.get("is_anonymous") == 1:
+            if curr_role == "student" and flag_dict["user_id"] != CURRENT_SESSION_USER_ID:
+                flag_dict["user_handle"] = "Anonymous Classmate 🕵️"
+                flag_dict["user_name"] = "Anonymous Classmate"
+                flag_dict["user_avatar"] = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80"
+            elif curr_role == "teacher":
+                flag_dict["user_handle"] = f"Anonymous to peers ({flag_dict['user_handle']})"
+
         flag_dict["comments"] = comments
         flags.append(flag_dict)
 
@@ -294,9 +317,9 @@ async def create_flag(req: FlagCreateRequest):
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
-        INSERT INTO flags (id, material_id, user_id, page_or_timestamp, x_coord, y_coord, flag_type, note, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
-    """, (flag_id, req.material_id, CURRENT_SESSION_USER_ID, req.page_or_timestamp, req.x_coord, req.y_coord, req.flag_type, req.note, now))
+        INSERT INTO flags (id, material_id, user_id, page_or_timestamp, x_coord, y_coord, flag_type, note, status, is_anonymous, voice_note_url, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)
+    """, (flag_id, req.material_id, CURRENT_SESSION_USER_ID, req.page_or_timestamp, req.x_coord, req.y_coord, req.flag_type, req.note, req.is_anonymous, req.voice_note_url, now))
     conn.commit()
 
     # Retrieve user info for real-time broadcast
@@ -310,9 +333,10 @@ async def create_flag(req: FlagCreateRequest):
             "id": flag_id,
             "material_id": req.material_id,
             "user_id": CURRENT_SESSION_USER_ID,
-            "user_handle": user_info["handle"],
-            "user_name": user_info["name"],
-            "user_avatar": user_info["avatar"],
+            "user_handle": "Anonymous Classmate 🕵️" if req.is_anonymous else user_info["handle"],
+            "real_handle": user_info["handle"],
+            "user_name": "Anonymous Classmate" if req.is_anonymous else user_info["name"],
+            "user_avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80" if req.is_anonymous else user_info["avatar"],
             "user_role": user_info["role"],
             "page_or_timestamp": req.page_or_timestamp,
             "x_coord": req.x_coord,
@@ -320,12 +344,66 @@ async def create_flag(req: FlagCreateRequest):
             "flag_type": req.flag_type,
             "note": req.note,
             "status": "open",
+            "is_anonymous": req.is_anonymous,
+            "voice_note_url": req.voice_note_url,
             "created_at": now,
             "comments": []
         }
     }
     await manager.broadcast(broadcast_data)
     return broadcast_data["flag"]
+
+@app.post("/api/flags/{flag_id}/resolve_student")
+async def resolve_flag_by_student(flag_id: str):
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE flags SET status = 'resolved_by_student' WHERE id = ?", (flag_id,))
+    conn.commit()
+    conn.close()
+
+    await manager.broadcast({
+        "type": "FLAG_STATUS_UPDATED",
+        "flag_id": flag_id,
+        "status": "resolved_by_student"
+    })
+    return {"status": "ok", "flag_id": flag_id, "new_status": "resolved_by_student"}
+
+@app.post("/api/materials/upload")
+async def upload_material(req: MaterialUploadRequest):
+    global CURRENT_SESSION_USER_ID
+    conn = get_db()
+    cursor = conn.cursor()
+    
+    mat_id = f"m_{uuid.uuid4().hex[:8]}"
+    now = datetime.now().isoformat()
+    
+    slides = []
+    if req.slides_text:
+        sections = req.slides_text.split("---")
+        for i, sec in enumerate(sections):
+            lines = [l.strip() for l in sec.strip().split("\n") if l.strip()]
+            title = lines[0] if lines else f"Slide {i+1}"
+            content = "\n".join(lines[1:]) if len(lines) > 1 else "Discussion & Concept Analysis"
+            slides.append({
+                "slide_num": i + 1,
+                "title": title.lstrip("# ").strip(),
+                "content": content
+            })
+    else:
+        slides = [
+            {"slide_num": 1, "title": req.title, "content": "Overview and primary definitions for this lecture module.\n\nUploaded by faculty via Quick Material Deck Creator."},
+            {"slide_num": 2, "title": "Core Formulation", "content": "Mathematical properties, invariants, and algorithmic steps."},
+            {"slide_num": 3, "title": "Case Study & Exercises", "content": "Practical application, open questions, and exercises for students to flag."}
+        ]
+        
+    cursor.execute("""
+        INSERT INTO materials (id, course_id, title, type, slide_count_or_duration, content_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (mat_id, req.course_id, req.title, req.type, len(slides), json.dumps(slides), now))
+    conn.commit()
+    conn.close()
+    
+    return {"status": "ok", "material_id": mat_id, "title": req.title, "slide_count": len(slides)}
 
 @app.post("/api/flags/{flag_id}/comments")
 async def add_flag_comment(flag_id: str, req: FlagCommentRequest):

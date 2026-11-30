@@ -12,7 +12,11 @@ let state = {
   activeDMRecipient: null,
   pendingFlagCoords: { x: 50, y: 50 },
   pendingFlagAttachment: null,
-  socket: null
+  socket: null,
+  isRecordingVoice: false,
+  recordedVoiceUrl: null,
+  voiceTimer: null,
+  voiceSeconds: 0
 };
 
 // Initialize Application on Page Load
@@ -472,8 +476,9 @@ function renderFlagsSidebar() {
     card.id = `flagCard_${f.id}`;
     card.className = "p-3.5 bg-slate-50 hover:bg-slate-100/70 rounded-xl border border-slate-200 transition space-y-2.5";
 
-    const isResolved = f.status === "resolved" || f.status === "addressed_in_class";
+    const isResolved = f.status === "resolved" || f.status === "addressed_in_class" || f.status === "resolved_by_student";
     const isTeacher = state.currentUser.role === "teacher";
+    const isAuthor = f.user_id === state.currentUser.id;
 
     card.innerHTML = `
       <div class="flex items-center justify-between">
@@ -485,23 +490,54 @@ function renderFlagsSidebar() {
           </div>
         </div>
         <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${
-          f.status === 'addressed_in_class' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
-        }">${f.status === 'addressed_in_class' ? '✓ Addressed in Class' : f.flag_type}</span>
+          f.status === 'resolved_by_student' ? 'bg-emerald-100 text-emerald-800' :
+          f.status === 'addressed_in_class' ? 'bg-blue-100 text-blue-800' : 'bg-rose-100 text-rose-700'
+        }">${
+          f.status === 'resolved_by_student' ? '🎉 Understood!' :
+          f.status === 'addressed_in_class' ? '✓ Addressed in Class' : f.flag_type
+        }</span>
       </div>
 
       <p class="text-xs text-slate-700 leading-relaxed font-medium">${f.note}</p>
 
-      <!-- Teacher Actions -->
-      ${isTeacher ? `
-        <div class="flex items-center gap-1.5 pt-1 border-t border-slate-200/60">
-          <button onclick="updateFlagStatus('${f.id}', 'addressed_in_class')" class="text-[10px] font-bold px-2 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg transition">
-            ✓ Addressed in Lecture
-          </button>
-          <button onclick="updateFlagStatus('${f.id}', 'resolved')" class="text-[10px] font-bold px-2 py-1 bg-slate-200 text-slate-700 hover:bg-slate-300 rounded-lg transition">
-            Resolve
-          </button>
+      <!-- Voice Note Player (if attached) -->
+      ${f.voice_note_url ? `
+        <div class="flex items-center justify-between p-2 bg-indigo-50/80 border border-indigo-150 rounded-xl text-indigo-800 text-[11px] font-semibold">
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="playVoiceAudio('${f.id}')" id="voicePlayBtn_${f.id}" class="w-6 h-6 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center transition shadow-xs">
+              <i data-lucide="play" class="w-3 h-3 ml-0.5"></i>
+            </button>
+            <span>Voice Question (0:08)</span>
+          </div>
+          <div class="flex items-center gap-1 opacity-70">
+            <span class="w-1 h-2.5 bg-indigo-500 rounded-full animate-pulse"></span>
+            <span class="w-1 h-4 bg-indigo-700 rounded-full"></span>
+            <span class="w-1 h-2 bg-indigo-400 rounded-full"></span>
+            <span class="w-1 h-3.5 bg-indigo-600 rounded-full"></span>
+          </div>
         </div>
       ` : ''}
+
+      <!-- Resolution & Teacher Actions -->
+      <div class="flex items-center justify-between pt-1 border-t border-slate-200/60">
+        <div class="flex items-center gap-1.5">
+          ${!isTeacher && !isResolved ? `
+            <button onclick="resolveFlagByStudent('${f.id}')" class="text-[10px] font-bold px-2 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition flex items-center gap-1 shadow-2xs">
+              <i data-lucide="check-circle" class="w-3 h-3 text-emerald-600"></i>
+              <span>I Understand Now!</span>
+            </button>
+          ` : ''}
+          ${isTeacher ? `
+            <button onclick="updateFlagStatus('${f.id}', 'addressed_in_class')" class="text-[10px] font-bold px-2 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg transition">
+              ✓ In Lecture
+            </button>
+            <button onclick="updateFlagStatus('${f.id}', 'resolved')" class="text-[10px] font-bold px-2 py-1 bg-slate-200 text-slate-700 hover:bg-slate-300 rounded-lg transition">
+              Resolve
+            </button>
+          ` : ''}
+        </div>
+        ${f.is_anonymous ? '<span class="text-[9px] font-bold text-slate-400 flex items-center gap-0.5"><i data-lucide="shield" class="w-3 h-3 text-indigo-400"></i> Anon</span>' : ''}
+      </div>
 
       <!-- Comments Thread -->
       <div class="space-y-1.5 pt-1 border-t border-slate-200/60">
@@ -542,6 +578,8 @@ function openFlagModalAt(x, y, initialNote = "") {
   document.getElementById("flagLocationText").textContent = `Slide ${state.currentSlideIndex + 1} • Position: ${Math.round(x)}%, ${Math.round(y)}%`;
   const noteInput = document.getElementById("flagNoteInput");
   noteInput.value = initialNote;
+  clearVoiceRecording();
+  document.getElementById("flagAnonymousToggle").checked = false;
   noteInput.focus();
 }
 
@@ -551,7 +589,79 @@ function openFlagModalFromSelection() {
 }
 
 function closeFlagModal() {
+  clearVoiceRecording();
   document.getElementById("flagModal").classList.add("hidden");
+}
+
+function toggleVoiceRecording() {
+  const icon = document.getElementById("voiceRecIcon");
+  const status = document.getElementById("voiceRecStatus");
+  const btnLabel = document.getElementById("voiceRecBtnLabel");
+  const preview = document.getElementById("voicePreviewArea");
+
+  if (!state.isRecordingVoice) {
+    state.isRecordingVoice = true;
+    state.voiceSeconds = 0;
+    icon.className = "w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center animate-pulse";
+    status.textContent = "Recording your voice... (Speak now)";
+    btnLabel.textContent = "Stop (0:00)";
+    
+    state.voiceTimer = setInterval(() => {
+      state.voiceSeconds++;
+      const secStr = String(state.voiceSeconds).padStart(2, '0');
+      btnLabel.textContent = `Stop (0:${secStr})`;
+      if (state.voiceSeconds >= 15) {
+        toggleVoiceRecording();
+      }
+    }, 1000);
+  } else {
+    state.isRecordingVoice = false;
+    clearInterval(state.voiceTimer);
+    icon.className = "w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center";
+    status.textContent = `Recorded (${state.voiceSeconds}s audio attached)`;
+    btnLabel.textContent = "Re-Record";
+    state.recordedVoiceUrl = `simulated_voice_note_${Date.now()}.wav`;
+    preview.classList.remove("hidden");
+    preview.querySelector("span span").textContent = `Audio Attached (0:${String(state.voiceSeconds).padStart(2, '0')})`;
+  }
+  lucide.createIcons();
+}
+
+function clearVoiceRecording() {
+  state.isRecordingVoice = false;
+  state.recordedVoiceUrl = null;
+  if (state.voiceTimer) clearInterval(state.voiceTimer);
+  const icon = document.getElementById("voiceRecIcon");
+  const status = document.getElementById("voiceRecStatus");
+  const btnLabel = document.getElementById("voiceRecBtnLabel");
+  const preview = document.getElementById("voicePreviewArea");
+
+  if (icon) icon.className = "w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center";
+  if (status) status.textContent = "Attach audio question for quick speaking";
+  if (btnLabel) btnLabel.textContent = "Record Audio";
+  if (preview) preview.classList.add("hidden");
+}
+
+function playVoiceAudio(flagId) {
+  const btn = document.getElementById(`voicePlayBtn_${flagId}`);
+  if (btn) {
+    btn.innerHTML = `<i data-lucide="volume-2" class="w-3 h-3 text-emerald-300"></i>`;
+    lucide.createIcons();
+    setTimeout(() => {
+      btn.innerHTML = `<i data-lucide="play" class="w-3 h-3 ml-0.5"></i>`;
+      lucide.createIcons();
+    }, 2500);
+  }
+}
+
+async function resolveFlagByStudent(flagId) {
+  await fetch(`/api/flags/${flagId}/resolve_student`, { method: "POST" });
+  const flag = state.currentMaterial.flags.find(f => f.id === flagId);
+  if (flag) {
+    flag.status = "resolved_by_student";
+    renderFlagsSidebar();
+    updateHeaderHeatmapCount();
+  }
 }
 
 async function submitNewFlag(e) {
@@ -559,6 +669,7 @@ async function submitNewFlag(e) {
   const form = e.target;
   const flagType = form.flag_type.value;
   const note = document.getElementById("flagNoteInput").value;
+  const isAnonymous = document.getElementById("flagAnonymousToggle").checked ? 1 : 0;
 
   const payload = {
     material_id: state.currentMaterial.id,
@@ -566,7 +677,9 @@ async function submitNewFlag(e) {
     x_coord: state.pendingFlagCoords.x,
     y_coord: state.pendingFlagCoords.y,
     flag_type: flagType,
-    note: note
+    note: note,
+    is_anonymous: isAnonymous,
+    voice_note_url: state.recordedVoiceUrl
   };
 
   const res = await fetch("/api/flags", {
@@ -578,11 +691,47 @@ async function submitNewFlag(e) {
   const createdFlag = await res.json();
   closeFlagModal();
   
-  // Real-time broadcast handles UI, or local reload:
   state.currentMaterial.flags.unshift(createdFlag);
   renderCanvasPins();
   renderFlagsSidebar();
   updateHeaderHeatmapCount();
+}
+
+// --- Upload / Create Material Deck Flow ---
+function openUploadMaterialModal() {
+  document.getElementById("uploadMaterialModal").classList.remove("hidden");
+  document.getElementById("uploadDeckTitle").focus();
+}
+
+function closeUploadMaterialModal() {
+  document.getElementById("uploadMaterialModal").classList.add("hidden");
+}
+
+async function handleUploadMaterial(e) {
+  e.preventDefault();
+  const title = document.getElementById("uploadDeckTitle").value.trim();
+  const type = document.getElementById("uploadDeckType").value;
+  const content = document.getElementById("uploadDeckContent").value.trim();
+
+  if (!title) return;
+
+  const res = await fetch("/api/materials/upload", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      course_id: state.currentCourse.id,
+      title: title,
+      type: type,
+      slides_text: content || null
+    })
+  });
+
+  const createdMat = await res.json();
+  closeUploadMaterialModal();
+
+  // Reload current course to show new deck
+  await selectCourse(state.currentCourse.id);
+  await selectMaterial(createdMat.material_id);
 }
 
 async function submitFlagComment(e, flagId) {

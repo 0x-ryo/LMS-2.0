@@ -118,7 +118,13 @@
 
       <!-- Materials List -->
       <div class="p-3 flex-1 overflow-y-auto">
-        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2 mb-2">Lecture Materials</p>
+        <div class="flex items-center justify-between px-2 mb-2">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Lecture Materials</p>
+          <button onclick="openUploadMaterialModal()" class="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded-md transition" title="Add or upload slides">
+            <i data-lucide="plus" class="w-3 h-3"></i>
+            <span>New Deck</span>
+          </button>
+        </div>
         <div id="materialsList" class="space-y-1">
           <!-- Populated dynamically -->
         </div>
@@ -455,9 +461,88 @@
           <textarea id="flagNoteInput" rows="3" required placeholder="Explain what part is confusing so the teacher can address it in class..." class="w-full text-xs p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
         </div>
 
+        <!-- Voice Note Question Recorder -->
+        <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <div id="voiceRecIcon" class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <i data-lucide="mic" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <p class="text-xs font-bold text-slate-700">Voice Note Question</p>
+                <p id="voiceRecStatus" class="text-[10px] text-slate-500">Attach audio question for quick speaking</p>
+              </div>
+            </div>
+            <button type="button" id="voiceRecBtn" onclick="toggleVoiceRecording()" class="px-2.5 py-1 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 transition">
+              <i data-lucide="mic" class="w-3.5 h-3.5 text-rose-500"></i>
+              <span id="voiceRecBtnLabel">Record Audio</span>
+            </button>
+          </div>
+          <div id="voicePreviewArea" class="hidden mt-2 pt-2 border-t border-slate-200 flex items-center justify-between text-xs text-indigo-700">
+            <span class="flex items-center gap-1.5 font-medium"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i> <span>Audio Attached (0:08)</span></span>
+            <button type="button" onclick="clearVoiceRecording()" class="text-slate-400 hover:text-rose-600 text-[11px]">Remove</button>
+          </div>
+        </div>
+
+        <!-- Anonymous Flagging Toggle -->
+        <div class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <input type="checkbox" id="flagAnonymousToggle" class="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer">
+          <label for="flagAnonymousToggle" class="text-xs text-slate-700 cursor-pointer select-none">
+            <span class="font-bold">Post Anonymously to Classmates 🕵️</span>
+            <span class="block text-[10px] text-slate-500">Your handle is hidden from peers. Teachers can verify authenticity to prevent spam.</span>
+          </label>
+        </div>
+
         <div class="flex items-center justify-end gap-2 pt-2">
           <button type="button" onclick="closeFlagModal()" class="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
           <button type="submit" class="px-4 py-2 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-sm transition">Post Flag & Alert Teacher</button>
+        </div>
+      </form>
+
+    </div>
+  </div>
+
+  <!-- UPLOAD / CREATE NEW LECTURE DECK MODAL -->
+  <div id="uploadMaterialModal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden flex flex-col p-6 animate-in zoom-in-95 duration-150">
+      
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+            <i data-lucide="file-plus" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-800">Add Lecture Deck / PDF</h3>
+            <p class="text-[10px] text-slate-500">Create new lecture material for interactive student flagging</p>
+          </div>
+        </div>
+        <button onclick="closeUploadMaterialModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <form onsubmit="handleUploadMaterial(event)" class="space-y-3.5 pt-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Lecture Title</label>
+          <input type="text" id="uploadDeckTitle" required placeholder="e.g. Lecture 05: Attention Mechanisms & Transformers" class="w-full text-xs p-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none font-medium">
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Material Type</label>
+          <select id="uploadDeckType" class="w-full text-xs p-2.5 border border-slate-200 rounded-xl bg-slate-50 text-slate-700 font-medium">
+            <option value="slides">Slides Deck (Interactive Carousel with Coordinates)</option>
+            <option value="notes">Lecture Notes / Reading Doc</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">
+            Slide Content (Use <code class="text-indigo-600">---</code> between slides)
+          </label>
+          <textarea id="uploadDeckContent" rows="5" placeholder="# Slide 1: Introduction to Self-Attention&#10;Key intuition of queries, keys, and values.&#10;&#10;---&#10;# Slide 2: Scaled Dot-Product Formulation&#10;Attention(Q, K, V) = softmax(QK^T / sqrt(d_k)) * V&#10;&#10;---&#10;# Slide 3: Multi-Head Projection Layer&#10;Projecting queries, keys, and values h times with learned parameter matrices." class="w-full text-xs p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none font-mono"></textarea>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeUploadMaterialModal()" class="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+          <button type="submit" class="px-4 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-sm transition">Create Material Deck</button>
         </div>
       </form>
 

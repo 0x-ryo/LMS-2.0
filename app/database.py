@@ -64,7 +64,9 @@ def init_db():
         y_coord REAL DEFAULT 50.0,
         flag_type TEXT NOT NULL, -- 'confused', 'needs_example', 'fast_pace', 'question'
         note TEXT,
-        status TEXT DEFAULT 'open', -- 'open', 'resolved', 'addressed_in_class'
+        status TEXT DEFAULT 'open', -- 'open', 'resolved', 'addressed_in_class', 'resolved_by_student'
+        is_anonymous INTEGER DEFAULT 0, -- Anonymous flagging support
+        voice_note_url TEXT, -- Voice note question audio recording
         created_at TEXT,
         FOREIGN KEY (material_id) REFERENCES materials (id),
         FOREIGN KEY (user_id) REFERENCES users (id)
@@ -104,6 +106,16 @@ def init_db():
         FOREIGN KEY (user_id) REFERENCES users (id)
     );
     """)
+
+    # Safe migration for existing DB
+    try:
+        cursor.execute("ALTER TABLE flags ADD COLUMN is_anonymous INTEGER DEFAULT 0")
+    except Exception:
+        pass
+    try:
+        cursor.execute("ALTER TABLE flags ADD COLUMN voice_note_url TEXT")
+    except Exception:
+        pass
 
     conn.commit()
     seed_data(conn)
@@ -197,11 +209,11 @@ def seed_data(conn):
 
     # Seed Sample Flags
     flags = [
-        ("f_1", "m_cs301_slides", "u_student_1", 3, 42.5, 38.0, "confused", "Why does the derivative of Sigmoid cap at 0.25? Can someone show the step-by-step math?", "open", now),
-        ("f_2", "m_cs301_slides", "u_student_2", 4, 60.0, 52.0, "needs_example", "Would love a numerical toy example of beta_1 and beta_2 updates in Adam.", "addressed_in_class", now),
-        ("f_3", "m_cs301_video", "u_student_3", 210, 50.0, 50.0, "fast_pace", "Prof was speaking quite fast on the eigenvalue decay intuition around minute 3:30.", "open", now),
+        ("f_1", "m_cs301_slides", "u_student_1", 3, 42.5, 38.0, "confused", "Why does the derivative of Sigmoid cap at 0.25? Can someone show the step-by-step math?", "open", 0, None, now),
+        ("f_2", "m_cs301_slides", "u_student_2", 4, 60.0, 52.0, "needs_example", "Would love a numerical toy example of beta_1 and beta_2 updates in Adam.", "addressed_in_class", 0, None, now),
+        ("f_3", "m_cs301_video", "u_student_3", 210, 50.0, 50.0, "fast_pace", "Prof was speaking quite fast on the eigenvalue decay intuition around minute 3:30.", "open", 1, None, now),
     ]
-    cursor.executemany("INSERT INTO flags VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", flags)
+    cursor.executemany("INSERT INTO flags VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", flags)
 
     # Seed Flag Comments
     flag_comments = [
@@ -223,4 +235,4 @@ def seed_data(conn):
 
 if __name__ == "__main__":
     init_db()
-    print("Database initialized and seeded successfully.")
+    print("Database initialized and updated successfully.")
