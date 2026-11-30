@@ -1,3 +1,4 @@
+# Python & Environment
 __pycache__/
 *.py[cod]
 *$py.class
@@ -8,14 +9,15 @@ env/
 venv/
 .vscode/
 .idea/
-mingit/
-mingit.zip
+
+# Large Archives & Binaries
+*.zip
 cloudflared.exe
-clean_slide_bgs/
-clean_assets/
+mingit/
+
+# Scratch & Temporary Testing Files
+test_*
+check_*
+clean_*
 slide_images/
 updated_slides/
-check_slide_*.png
-test_*
-bg_test_crop.png
-
