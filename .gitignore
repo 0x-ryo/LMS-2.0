@@ -8,3 +8,14 @@ env/
 venv/
 .vscode/
 .idea/
+mingit/
+mingit.zip
+cloudflared.exe
+clean_slide_bgs/
+clean_assets/
+slide_images/
+updated_slides/
+check_slide_*.png
+test_*
+bg_test_crop.png
+

@@ -10,7 +10,13 @@ def get_db():
     conn.row_factory = sqlite3.Row
     return conn
 
-def init_db():
+def init_db(reset=True):
+    if reset and os.path.exists(DB_PATH):
+        try:
+            os.remove(DB_PATH)
+        except Exception as e:
+            print("DB remove exception:", e)
+
     conn = get_db()
     cursor = conn.cursor()
 
@@ -30,29 +36,26 @@ def init_db():
         code TEXT NOT NULL,
         title TEXT NOT NULL,
         description TEXT,
-        instructor_id TEXT NOT NULL,
+        instructor_id TEXT,
         semester TEXT,
-        color TEXT,
-        FOREIGN KEY (instructor_id) REFERENCES users (id)
+        color TEXT DEFAULT 'indigo'
     );
 
     CREATE TABLE IF NOT EXISTS enrollments (
         course_id TEXT NOT NULL,
         user_id TEXT NOT NULL,
-        PRIMARY KEY (course_id, user_id),
-        FOREIGN KEY (course_id) REFERENCES courses (id),
-        FOREIGN KEY (user_id) REFERENCES users (id)
+        PRIMARY KEY (course_id, user_id)
     );
 
     CREATE TABLE IF NOT EXISTS materials (
         id TEXT PRIMARY KEY,
         course_id TEXT NOT NULL,
         title TEXT NOT NULL,
-        type TEXT NOT NULL, -- 'slides', 'video', 'notes'
+        type TEXT NOT NULL, -- 'slides', 'notes'
         slide_count_or_duration INTEGER DEFAULT 1,
-        content_json TEXT, -- Slide titles, text per slide, or video cue points
+        content_json TEXT, -- JSON array of slides/pages
         created_at TEXT,
-        FOREIGN KEY (course_id) REFERENCES courses (id)
+        uploader_id TEXT
     );
 
     CREATE TABLE IF NOT EXISTS flags (
@@ -65,11 +68,10 @@ def init_db():
         flag_type TEXT NOT NULL, -- 'confused', 'needs_example', 'fast_pace', 'question'
         note TEXT,
         status TEXT DEFAULT 'open', -- 'open', 'resolved', 'addressed_in_class', 'resolved_by_student'
-        is_anonymous INTEGER DEFAULT 0, -- Anonymous flagging support
-        voice_note_url TEXT, -- Voice note question audio recording
-        created_at TEXT,
-        FOREIGN KEY (material_id) REFERENCES materials (id),
-        FOREIGN KEY (user_id) REFERENCES users (id)
+        is_anonymous INTEGER DEFAULT 0,
+        voice_note_url TEXT,
+        selected_snippet TEXT,
+        created_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS flag_comments (
@@ -77,9 +79,7 @@ def init_db():
         flag_id TEXT NOT NULL,
         user_id TEXT NOT NULL,
         content TEXT NOT NULL,
-        created_at TEXT,
-        FOREIGN KEY (flag_id) REFERENCES flags (id),
-        FOREIGN KEY (user_id) REFERENCES users (id)
+        created_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS direct_messages (
@@ -90,9 +90,7 @@ def init_db():
         content TEXT NOT NULL,
         flag_ref_id TEXT,
         is_read INTEGER DEFAULT 0,
-        created_at TEXT,
-        FOREIGN KEY (sender_id) REFERENCES users (id),
-        FOREIGN KEY (receiver_id) REFERENCES users (id)
+        created_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS ai_interactions (
@@ -102,137 +100,315 @@ def init_db():
         selected_text TEXT,
         prompt_type TEXT,
         response_text TEXT,
-        created_at TEXT,
-        FOREIGN KEY (user_id) REFERENCES users (id)
+        created_at TEXT
     );
     """)
 
-    # Safe migration for existing DB
-    try:
-        cursor.execute("ALTER TABLE flags ADD COLUMN is_anonymous INTEGER DEFAULT 0")
-    except Exception:
-        pass
-    try:
-        cursor.execute("ALTER TABLE flags ADD COLUMN voice_note_url TEXT")
-    except Exception:
-        pass
-
     conn.commit()
-    seed_data(conn)
+    seed_clean_data(conn)
     conn.close()
 
-def seed_data(conn):
+def seed_clean_data(conn):
     cursor = conn.cursor()
-    cursor.execute("SELECT COUNT(*) FROM users")
-    if cursor.fetchone()[0] > 0:
-        return  # Already seeded
-
     now = datetime.now().isoformat()
 
-    # Seed Users (No phone numbers! Instagram-style handles and profiles)
-    users = [
-        ("u_student_1", "@alex_cs", "Alex Rivera", "student", "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80", "CS Sophomore | Neural Net Enthusiast | @alex_cs", json.dumps(["Quick Learner", "Top Helper"])),
-        ("u_student_2", "@priya_code", "Priya Sharma", "student", "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150&auto=format&fit=crop&q=80", "Algorithms geek & open-source contributor", json.dumps(["Peer Mentor", "Flag Master"])),
-        ("u_student_3", "@dev_marcus", "Marcus Chen", "student", "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80", "Data Science enthusiast & Coffee lover", json.dumps(["Active Questioner"])),
-        ("u_teacher_1", "@prof_alan", "Prof. Alan Turing", "teacher", "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80", "Instructor: CS301 Machine Learning & Algorithms. Office hours: Tue/Thu 3-5PM", json.dumps(["Verified Faculty", "Course Lead"])),
-        ("u_teacher_2", "@dr_meera", "Dr. Meera Patel", "teacher", "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80", "Associate Professor, Distributed Systems & Database Architecture", json.dumps(["Verified Faculty", "Research Fellow"]))
-    ]
-    cursor.executemany("INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)", users)
+    # ONLY ONE SUBJECT: CSD233 - Design Thinking & Innovation
+    cursor.execute("""
+        INSERT INTO courses (id, code, title, description, instructor_id, semester, color)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (
+        "c_csd233",
+        "CSD233",
+        "Design Thinking & Innovation",
+        "Human-Centred Innovation, Creative Thinking, VUCA, Wicked Problems, and AI Project Lifecycle.",
+        None,
+        "Fall 2026",
+        "indigo"
+    ))
 
-    # Seed Courses
-    courses = [
-        ("c_cs301", "CS301", "Deep Learning & Neural Networks", "Comprehensive foundation of gradient descent, backpropagation, CNNs, and attention architectures.", "u_teacher_1", "Fall 2026", "indigo"),
-        ("c_cs204", "CS204", "Data Structures & Advanced Algorithms", "Balanced trees, graph theory, dynamic programming, and complexity bounds.", "u_teacher_1", "Fall 2026", "emerald"),
-        ("c_cs402", "CS402", "Distributed Cloud Systems", "Consensus protocols (Raft/Paxos), sharding, CAP theorem, and event-driven architectures.", "u_teacher_2", "Fall 2026", "purple")
-    ]
-    cursor.executemany("INSERT INTO courses VALUES (?, ?, ?, ?, ?, ?, ?)", courses)
+    # EXACT 3 LECTURE SLIDE DECKS EXTRACTED FROM USER'S ATTACHED PDFS
 
-    # Seed Enrollments
-    enrollments = [
-        ("c_cs301", "u_student_1"),
-        ("c_cs301", "u_student_2"),
-        ("c_cs301", "u_student_3"),
-        ("c_cs204", "u_student_1"),
-        ("c_cs204", "u_student_2"),
-        ("c_cs402", "u_student_1"),
-    ]
-    cursor.executemany("INSERT INTO enrollments VALUES (?, ?)", enrollments)
-
-    # Seed Materials (Slides & Video)
-    cs301_slides = [
+    # Deck 1: Unit I - Design Thinking + AI (AI Project Life Cycle, Creativity & Innovation)
+    unit1_deck_slides = [
         {
             "slide_num": 1,
-            "title": "Module 4: Backpropagation & Computational Graphs",
-            "content": "Deep Learning Fundamentals - Lecture 04\nInstructor: Prof. Alan Turing\nTopics: Chain Rule, Forward Pass, Backward Pass, Matrix Gradients.",
-            "diagram": "graph"
+            "title": "CSD233 • UNIT I: Design Thinking + AI",
+            "content": "CSD233 • UNIT I\nDesign Thinking + AI\n\nKey Focus Areas:\n• AI Project Life Cycle\n• Creativity\n• Innovation\n• Design Thinking Models\n\nSource: IDEO U"
         },
         {
             "slide_num": 2,
-            "title": "The Multivariate Chain Rule",
-            "content": "If z = f(u, v) and u = g(x, y), v = h(x, y):\n\n∂z/∂x = (∂z/∂u) * (∂u/∂x) + (∂z/∂v) * (∂v/∂x)\n\nIn neural networks with vectorized representations, Jacobian matrices J are multiplied along reverse topological paths.",
-            "highlight": "Jacobian matrices J are multiplied along reverse topological paths."
+            "title": "Learning Objectives: Unit 1",
+            "content": "By the end of unit 1, students should be able to:\n• Explain a practical AI project life cycle from problem definition to monitoring.\n• Explain the principles and human-centred nature of Design Thinking.\n• Differentiate creativity, invention, and innovation.\n• Classify common kinds of problems and select an appropriate problem-solving approach.\n• Compare major Design Thinking process models."
         },
         {
             "slide_num": 3,
-            "title": "Vanishing & Exploding Gradients Problem",
-            "content": "For deep architectures with L layers using Sigmoid activation:\nσ'(x) = σ(x)(1 - σ(x)) ≤ 0.25.\n\nRepeated multiplication of weights W and derivative values < 0.25 leads to exponentially decaying gradients: lim_{L→∞} ∂L/∂W_1 ≈ 0.\n\nSolution: ReLU activation, Residual skip connections, Batch Normalization.",
-            "highlight": "Repeated multiplication of weights W and derivative values < 0.25 leads to exponentially decaying gradients"
+            "title": "The Golden Circle Framework",
+            "content": "• Why: The Purpose (Why do we do what we do?)\n• How: The Process (How do we bring ideas to life?)\n• What: The Result (What is the tangible outcome?)\n\nIn Design Thinking, genuine breakthrough starts from the 'Why' (User Purpose)."
         },
         {
             "slide_num": 4,
-            "title": "Adam Optimizer: Adaptive Moment Estimation",
-            "content": "Combines momentum with RMSProp.\nm_t = β_1 * m_{t-1} + (1 - β_1) * g_t  (First moment - mean)\nv_t = β_2 * v_{t-1} + (1 - β_2) * g_t^2 (Second moment - uncentered variance)\n\nBias corrected estimates:\nm̂_t = m_t / (1 - β_1^t),  v̂_t = v_t / (1 - β_2^t)\nParameter update: θ_t = θ_{t-1} - α * m̂_t / (sqrt(v̂_t) + ε)",
-            "highlight": "Combines momentum with RMSProp"
+            "title": "Creativity, Invention & Innovation",
+            "content": "• Creativity: The ability to generate original and useful ideas (e.g. Imagining a drone delivery system).\n• Invention: Creating something entirely new that did not exist before (e.g. The first telephone by A. G. Bell).\n• Innovation: Successfully implementing creative ideas to create value (e.g. The iPhone reshaping the smartphone market).\n\nKey Axiom: Creativity Becomes Innovation ONLY when it delivers value."
         },
         {
             "slide_num": 5,
-            "title": "Summary & Homework 3 Preview",
-            "content": "• Always check gradient dimensions (shape matching)\n• Use gradient checking in Unit Tests\n• Homework 3: Implement 2-layer MLP backprop from scratch in NumPy.",
-            "highlight": "Homework 3: Implement 2-layer MLP backprop from scratch in NumPy."
+            "title": "ICT Tools vs. AI Tools vs. Generative AI Tools",
+            "content": "• ICT Tools: Technologies used to collect, process, store, and share info (MS Office, Zoom, Moodle). Rule-based, manually directed.\n• AI Tools: Use algorithms and data to simulate aspects of human intelligence, detect patterns, and automate decisions (Siri, recommendation engines).\n• Generative AI Tools: A subset that generates entirely new artifacts (text, images, code, UI) mimicking human creativity (ChatGPT, Gemini, Midjourney, Copilot)."
+        },
+        {
+            "slide_num": 6,
+            "title": "Understanding the AI Project Life Cycle (8 Steps)",
+            "content": "1. Problem Definition: Pinpoint core business/human challenge & success criteria.\n2. Data Collection: Gather diverse raw data (text, images, metrics).\n3. Data Preparation: Clean missing values, feature engineering & normalization.\n4. Model Development: Algorithmic selection (supervised, deep learning, hyperparameter tuning).\n5. Model Evaluation: Accuracy, Precision, Recall, F1-Score, Confusion Matrix.\n6. Model Deployment: API & integration into live systems.\n7. Monitoring & Maintenance: Track performance, avoid Model Drift.\n8. Feedback & Improvement: Continuous iterative learning."
+        },
+        {
+            "slide_num": 7,
+            "title": "Case Study: Predicting Customer Churn",
+            "content": "Business Problem: Subscription company losing 5% of monthly subscribers.\n• Step 1: Clearly define the objective to predict at-risk customers.\n• Step 2: Collect transaction data, usage frequency, and support tickets.\n• Step 3: Feature engineering ('Days Since Last Login', 'Total Tickets in 6 Months').\n• Step 4: Random Forest / Logistic Regression classification.\n• Step 5: Optimize for Recall to minimize false negatives (missed churners)."
         }
     ]
 
+    # Deck 2: Kinds of Problems, VUCA & Wicked Problems
+    problems_deck_slides = [
+        {
+            "slide_num": 1,
+            "title": "Kinds of Problems: Tame vs. Complex vs. Wicked",
+            "content": "• Well-defined / Structured (Tame): Clear goal and constraints. Known inputs/outputs. Measurable. Example: Reduce checkout time from 6 min to 4 min.\n• Complex Problems: Problem is defined, but solution is not clear. Many stakeholders with competing perspectives. Example: How do we increase sales across marketing, sales, and product?\n• Wicked Problems: Problem boundaries are unclear, no definitive formulation, no stopping rule, and solutions are judged on a spectrum of better or worse."
+        },
+        {
+            "slide_num": 2,
+            "title": "We live in a VUCA World",
+            "content": "• Volatility: Rate of change is rapid; unstable market dynamics.\n• Uncertainty: Present is unclear, future is unpredictable; lack of historical precedents.\n• Complexity: Many interconnected parts and variables; decision depends on multi-stakeholder factors.\n• Ambiguity: Cause-and-effect relationship is unclear; experience does not provide clear answers.\n\nAntidote to VUCA: Vision, Understanding, Clarity, and Agility."
+        },
+        {
+            "slide_num": 3,
+            "title": "Characteristics of Wicked Problems (e.g. Urban Traffic Congestion)",
+            "content": "1. No definitive formulation: Difficult to define; every attempt to solve changes the problem.\n2. No stopping rule: You cannot determine when the solution is final.\n3. Solutions are not True-or-False: Evaluated as better or worse by different stakeholders.\n4. No immediate test of impact: Real consequences emerge over long timeframes.\n5. One-shot operation: Every attempt has irreversible real-world consequences."
+        },
+        {
+            "slide_num": 4,
+            "title": "The Stanford d.school Framework (5 Iterative Stages)",
+            "content": "1. Empathize: Understand user needs and emotional challenges.\n2. Define: Pinpoint the core, reframed problem.\n3. Ideate: Generate a wide breadth of alternative solutions (Divergent Thinking).\n4. Prototype: Build a simple, testable model (Show Rather Than Tell).\n5. Test: Evaluate and refine with users in real-world scenarios.\n\nCrucial: Testing feeds back into Empathy in an iterative loop!"
+        },
+        {
+            "slide_num": 5,
+            "title": "The IDEO Human-Centred Design Framework",
+            "content": "Genuine Innovation lies at the intersection of Three Overlapping Lenses:\n• Desirability: Do people want this? (Human-centred user need)\n• Feasibility: Can we build this technically?\n• Viability: Is it economically sustainable?\n\nMeeting only 1 or 2 conditions produces concepts that fail in practice."
+        }
+    ]
+
+    # Deck 3: Human-Centred Empathy & Real-World Case Studies
+    empathy_deck_slides = [
+        {
+            "slide_num": 1,
+            "title": "Empathy & The 10 Design Thinking Mindsets",
+            "content": "Core Mindsets for Innovation:\n1. Human-Centric: Place people's needs and emotions at the heart of design.\n2. Bias Toward Action: Momentum over perfection; build to learn.\n3. Comfort with Ambiguity: Embrace the unknown; stay curious.\n4. Growth Mindset: View mistakes as discovery.\n5. Prepared to Play: Experimentation unlocks breakthrough ideas.\n6. Show Rather Than Tell: Prototypes accelerate stakeholder understanding.\n7. Crafting Clarity: Translate messy insights into clear problem narratives.\n8. Radical Collaboration: Cross-disciplinary teamwork produces superior solutions."
+        },
+        {
+            "slide_num": 2,
+            "title": "Functional Need vs. Emotional Need (Insight Through Empathy)",
+            "content": "• Functional Need (Traditional Manager): What is the utilitarian purpose? (e.g. Cook food to survive, brush teeth to clean).\n• Emotional Need (Design Thinking): How does the user feel? (e.g. Overcoming embarrassment, feeling independence, feeling safe and empowered).\n\nThe 'A-HA Moment' of Innovation always comes from the emotional insight uncovered through deep empathy."
+        },
+        {
+            "slide_num": 3,
+            "title": "Case Study 1: The Life Saving Dot (Iodine Bindi)",
+            "content": "Challenge: Severe iodine deficiency causing breast cancer and goitre among rural Indian women who rarely took pills.\n• Empathy Insight: Rural women consistently wear a 'bindi' as a cultural symbol of beauty.\n• Solution: Transformed the bindi into an iodine-infusing patch dispensing 150-220 micrograms daily through the skin.\n• Cost: Just 2 rupees per pack, reaching millions of rural women effortlessly."
+        },
+        {
+            "slide_num": 4,
+            "title": "Case Study 2: Aarambh Help Desk (Desk-cum-School Bag)",
+            "content": "Challenge: Rural children sitting on bare school floors causing poor posture, handwriting, and high dropout rates.\n• Empathy Insight: Families could not afford school bags or desks, yet discarded carton boxes were widely available.\n• Solution: Recycled cardboard stencil folded into a portable writing desk that doubles as a sturdy school bag.\n• Cost: Less than Rs 10 (20 cents), drastically improving classroom dignity."
+        },
+        {
+            "slide_num": 5,
+            "title": "Case Study 3: The Embrace Infant Warmer",
+            "content": "Challenge: 20 million premature babies born annually; traditional hospital incubators cost $20,000 and require constant electricity.\n• Empathy Insight: Babies were dying in rural villages miles away from hospitals; mothers needed a portable, electricity-free warmer.\n• Solution: Miniature sleeping bag with paraffin wax phase-change pouch maintaining 37°C constant temperature without electricity.\n• Cost: $25 instead of $20,000, saving hundreds of thousands of newborn lives."
+        }
+    ]
+
+    ca2_master_slides = [
+    {
+        "slide_num": 1,
+        "title": "The Slide That Skips a Step",
+        "content": (
+            "# LMS 2.0: In-Context Interactive AI & Collaborative Social Learning Platform\n\n"
+            "**Course:** CSD233 Design Thinking · CA2 Group Project\n\n"
+            "**Core Mission:** Eliminate context fracture and student isolation by embedding interactive AI explanations, coordinate-anchored doubt flagging, and anonymous privacy-preserving academic communication directly into lecture slides."
+        )
+    },
+    {
+        "slide_num": 2,
+        "title": "Project at a Glance",
+        "content": (
+            "**Academic Context:**\n"
+            "• **Course:** CSD233 Design Thinking • CA2 Master Project (30 Marks)\n"
+            "• **Target Domain:** General University STEM / Computing Lecture Series\n"
+            "• **Section:** K4P25CB\n"
+            "• **Faculty Mentor:** Prof. Kamaljeet Kaur Dhillon\n\n"
+            "**Team No. 5:**\n"
+            "• **Boris Ngono** (12515398, Leader)\n"
+            "• **Suman Saha** (12524973)\n"
+            "• **Mary Alanis** (12516852)"
+        )
+    },
+    {
+        "slide_num": 3,
+        "title": "The Learning Problem: Context Fracture",
+        "content": (
+            "**The Fragmented Workflow in Traditional Higher Education:**\n\n"
+            "1. **Static LMS Delivery:** Traditional LMS platforms (Moodle, Blackboard) deliver static PDF files but offer zero in-context clarification.\n"
+            "2. **Tab Switching:** When students get stuck on complex mathematical derivations or code, they must switch tabs to external AI chatbots.\n"
+            "3. **Broken Formulas:** Retyping math formulas like $\\int_a^b f(x)dx$ or gradient backpropagation into chat boxes causes broken notation.\n"
+            "4. **Privacy Exposure:** Reaching out to classmates requires informal WhatsApp/Telegram groups, exposing personal phone numbers to hundreds of peers."
+        )
+    },
+    {
+        "slide_num": 4,
+        "title": "Empathize: Research with Real Users",
+        "content": (
+            "**Empirical Fieldwork on Campus (Primary Research):**\n\n"
+            "• **32** Campus participants actively engaged in the study.\n"
+            "• **26** Structured survey respondents across computer science & engineering batches.\n"
+            "• **8** In-depth, semi-structured interviews probing student learning blockers.\n"
+            "• **4** Live observational study sessions watching students prepare for midterm exams.\n\n"
+            "*Key Takeaway: Primary empirical research informed our design decisions rather than unverified assumptions.*"
+        )
+    },
+    {
+        "slide_num": 5,
+        "title": "What Students Say, Think, Do, and Feel (Empathy Map)",
+        "content": (
+            "**Deep Empathy Breakdown:**\n\n"
+            "• **SAYS:** *'Which step in the derivation gives this gradient? Where did this constant come from?'*\n"
+            "• **THINKS:** *'I wish I could resolve this blocker immediately without losing focus or breaking my study flow.'*\n"
+            "• **DOES:** Downloads slides, switches between 5 browser tabs, retypes notation, screenshots slide crops to group chats.\n"
+            "• **FEELS:** Overwhelmed by fragmented tools, anxious about falling behind, isolated in self-study, and immensely relieved when presented with a simple, visual analogy."
+        )
+    },
+    {
+        "slide_num": 6,
+        "title": "Define: The Root Cause Behind Silent Struggle",
+        "content": (
+            "**The 5 Structural Reasons Students Suffer in Silence:**\n\n"
+            "1. **High Friction Communication:** Asking outside class requires composing formal emails or interrupting a 100-student lecture hall.\n"
+            "2. **Fear of Embarrassment:** Students avoid asking publicly because they fear appearing unintelligent in front of peers.\n"
+            "3. **Disjointed Forums:** Discussion boards feel detached from slides and require tedious descriptions (*'Slide 14, paragraph 3, line 2'*).\n"
+            "4. **Phone Privacy Concerns:** Public group chats expose phone numbers and invite spam.\n"
+            "5. **Administrative Architecture:** Legacy LMSs were built as administrative file cabinets, not interactive learning canvases."
+        )
+    },
+    {
+        "slide_num": 7,
+        "title": "Four Insights Reshape the Problem",
+        "content": (
+            "**Key Research Findings:**\n\n"
+            "• **Context Fracture (92%):** 92% of surveyed students copy-paste slide text into external AI windows during self-study.\n"
+            "• **Precision Deficiency:** Coordinate-anchored doubt pins reduce question location time from hours to under 10 seconds.\n"
+            "• **Teacher Blindness:** Instructors lack pre-class visibility into difficult lecture concepts before entering the hall.\n"
+            "• **Privacy Boundaries:** Students overwhelmingly value handle-based (@username) collaboration without exposing personal phone numbers."
+        )
+    },
+    {
+        "slide_num": 8,
+        "title": "Point of View (POV) Statement",
+        "content": (
+            "**The Core Design POV:**\n\n"
+            "> *\"University STEM students and instructors need ONE unified lecture canvas for coordinate-anchored doubts, in-context AI explanations, and handle-based messaging.\"*\n\n"
+            "**The Systemic Gap:**\n"
+            "Traditional static LMSs separate lecture materials from the problem-solving and social feedback loop, leaving students isolated and instructors completely blind to comprehension friction."
+        )
+    },
+    {
+        "slide_num": 9,
+        "title": "How Might We (HMW) Close the Feedback Loop?",
+        "content": (
+            "**Four Guiding Design Challenges:**\n\n"
+            "1. **HMW Eliminate Tab Switching:** Provide instant, verified AI explanations directly anchored onto the slide canvas?\n"
+            "2. **HMW Enable Rapid Pinpointing:** Let students pinpoint confusion on slides and video recordings in under 10 seconds?\n"
+            "3. **HMW Eliminate Teacher Blindness:** Show instructors an aggregated confusion heatmap before lecture starts?\n"
+            "4. **HMW Protect Student Privacy:** Enable safe, campus-wide academic messaging while protecting personal phone numbers?"
+        )
+    },
+    {
+        "slide_num": 10,
+        "title": "Ideate: Structured Inventive Thinking (SIT)",
+        "content": (
+            "**Applying SIT Innovation Heuristics:**\n\n"
+            "• **Unification:** Combine the slide viewer and the AI copilot into a single canvas—selected text automatically triggers inline help.\n"
+            "• **Subtraction:** Remove phone numbers entirely from academic collaboration, replacing them with privacy-safe @handles.\n"
+            "• **Attribute Dependency:** Link slide-flag density directly to a pre-class Teacher Confusion Heatmap.\n"
+            "• **Multiplication:** Equip each slide with coordinate pins, audio notes, and threaded micro-discussions."
+        )
+    },
+    {
+        "slide_num": 11,
+        "title": "Choose What Solves the Problem Now (Impact vs. Feasibility)",
+        "content": (
+            "**Prioritization Matrix:**\n\n"
+            "• **Major Projects (High Impact / Lower Feasibility):** Coordinate slide pins with exact coordinates $(x,y)$ and aggregated Teacher Confusion Heatmap.\n"
+            "• **Quick Wins (High Impact / High Feasibility):** 4 inline AI modes (Explain, ELI5, Example, Quiz), anonymous flagging, and 1-click 'I Understand Now!' resolution.\n"
+            "• **Deferred to v2.0 (Low Impact / High Complexity):** VR 3D avatars and automated multi-lingual voice dubbing.\n\n"
+            "*Strategy: Focus first on high-impact, high-feasibility solutions that immediately close the learning loop.*"
+        )
+    },
+    {
+        "slide_num": 12,
+        "title": "Prototype: One Canvas, Connected Learning",
+        "content": (
+            "**The Core Functional Stack:**\n\n"
+            "• **Mathematical Typesetting:** Native KaTeX rendering for formulas like $\\int_a^b f(x)dx$ and $\\frac{\\partial L}{\\partial W}$.\n"
+            "• **4 In-Context AI Modes:** Explain (formal), ELI5 (intuitive analogy), Example (practical code/case), and Quiz (instant check).\n"
+            "• **Coordinate Pins:** Precision pins with anonymous posting and optional 15-second voice note questions.\n"
+            "• **Handle-Based DMs:** Instagram-style slide-anchored direct messages between peers and professors without phone numbers."
+        )
+    },
+    {
+        "slide_num": 13,
+        "title": "Prototype: Features That Make Learning Actionable",
+        "content": (
+            "**Actionable Learning Architecture:**\n\n"
+            "1. **Inline AI Copilot:** Instant Explain, ELI5, Real-World Example, and 60-Second Practice Quiz.\n"
+            "2. **Doubt Workflow:** Coordinate pins, anonymous flags, 15s audio recordings, and one-click 'I Understand Now!' resolution.\n"
+            "3. **Teacher Analytics:** Aggregated confusion heatmaps for slides and video timestamps before class.\n\n"
+            "$$\\text{Student Slide Canvas} \\longrightarrow \\text{Aggregated Friction Signals} \\longrightarrow \\text{Targeted Faculty Action}$$"
+        )
+    },
+    {
+        "slide_num": 14,
+        "title": "Test: Usability Results from Five Users",
+        "content": (
+            "**Empirical Usability Benchmarks:**\n\n"
+            "• **Task A · AI Explanation:** Average completion time: **31.2 seconds**.\n"
+            "• **Task B · Pin & Resolve Doubt:** Average completion time: **36.0 seconds**.\n"
+            "• **Task Errors:** Average **0.4** errors across all test sessions.\n\n"
+            "**System Usability Scale (SUS) Score:**\n"
+            "# **84.5 / 100 — Grade A (Top 10th Percentile)**\n"
+            "*(Industry standard benchmark for SaaS is 68.0)*"
+        )
+    },
+    {
+        "slide_num": 15,
+        "title": "From User Feedback to a Safer Feedback Loop",
+        "content": (
+            "**Measurable Student Impact:**\n\n"
+            "• **3x Doubt-Posting Confidence:** Anonymous posting increased student willingness to ask questions by over 300%.\n"
+            "• **One-Click Resolution:** 'I Understand Now!' clears answered doubts from the active teacher heatmap.\n"
+            "• **15-Second Audio Notes:** Dramatically reduces the friction of typing complex equations on laptops and mobile.\n\n"
+            "**Summary:** *LMS 2.0 helps students get unstuck in context—and empowers instructors to know exactly where to begin their next lecture.*"
+        )
+    }
+]
+
     materials = [
-        ("m_cs301_slides", "c_cs301", "Lecture 04 - Backpropagation & Gradients (Slides)", "slides", 5, json.dumps(cs301_slides), now),
-        ("m_cs301_video", "c_cs301", "Lecture 04 Recording - Video Walkthrough", "video", 360, json.dumps([
-            {"time": 45, "title": "Chain Rule Basics"},
-            {"time": 120, "title": "Computational Graph Walkthrough"},
-            {"time": 210, "title": "Vanishing Gradients Deep-Dive"},
-            {"time": 300, "title": "Adam Optimizer Derivation"}
-        ]), now),
-        ("m_cs204_notes", "c_cs204", "Red-Black Trees & AVL Balance Invariants (Notes)", "notes", 3, json.dumps([
-            {"slide_num": 1, "title": "Tree Rotation Properties", "content": "Left and Right rotations preserve in-order traversal keys while altering subtree depth."},
-            {"slide_num": 2, "title": "Coloring Rules in Red-Black Trees", "content": "1. Every node is red or black.\n2. Root is always black.\n3. No two consecutive red nodes on any path.\n4. Every simple path has the same number of black nodes."}
-        ]), now)
+        ("m_ca2_master_deck", "c_csd233", "CSD233 CA2 Presentation: The Slide That Skips a Step (LMS 2.0 Master Deck)", "slides", len(ca2_master_slides), json.dumps(ca2_master_slides), now, None),
+        ("m_csd233_unit1", "c_csd233", "CSD233 Unit I: Design Thinking + AI (AI Life Cycle & Tools)", "slides", len(unit1_deck_slides), json.dumps(unit1_deck_slides), now, None),
+        ("m_csd233_problems", "c_csd233", "CSD233 Unit I: Kinds of Problems, VUCA & Wicked Problems", "slides", len(problems_deck_slides), json.dumps(problems_deck_slides), now, None),
+        ("m_csd233_cases", "c_csd233", "CSD233 Unit I: Empathy Mindsets & Social Innovation Case Studies", "slides", len(empathy_deck_slides), json.dumps(empathy_deck_slides), now, None)
     ]
-    cursor.executemany("INSERT INTO materials VALUES (?, ?, ?, ?, ?, ?, ?)", materials)
+    cursor.executemany("INSERT INTO materials VALUES (?, ?, ?, ?, ?, ?, ?, ?)", materials)
 
-    # Seed Sample Flags
-    flags = [
-        ("f_1", "m_cs301_slides", "u_student_1", 3, 42.5, 38.0, "confused", "Why does the derivative of Sigmoid cap at 0.25? Can someone show the step-by-step math?", "open", 0, None, now),
-        ("f_2", "m_cs301_slides", "u_student_2", 4, 60.0, 52.0, "needs_example", "Would love a numerical toy example of beta_1 and beta_2 updates in Adam.", "addressed_in_class", 0, None, now),
-        ("f_3", "m_cs301_video", "u_student_3", 210, 50.0, 50.0, "fast_pace", "Prof was speaking quite fast on the eigenvalue decay intuition around minute 3:30.", "open", 1, None, now),
-    ]
-    cursor.executemany("INSERT INTO flags VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", flags)
-
-    # Seed Flag Comments
-    flag_comments = [
-        ("fc_1", "f_1", "u_student_2", "Since σ(x) = 1/(1+e^-x), its derivative is σ(x)(1-σ(x)). The max value occurs at x=0 where σ(0)=0.5, so 0.5 * 0.5 = 0.25!", now),
-        ("fc_2", "f_1", "u_teacher_1", "Great explanation @priya_code! I will also write this out explicitly on the board in Thursday's class recap.", now),
-        ("fc_3", "f_2", "u_teacher_1", "Added a Python Jupyter cell demo in the course files demonstrating beta_1=0.9 and beta_2=0.999.", now),
-    ]
-    cursor.executemany("INSERT INTO flag_comments VALUES (?, ?, ?, ?, ?)", flag_comments)
-
-    # Seed Direct Messages (Instagram-style Student ↔ Teacher DMs)
-    dms = [
-        ("dm_1", "u_student_1", "u_teacher_1", "c_cs301", "Hello Prof. Turing! Regarding Homework 3 question 2, should we vectorize the bias gradient or can we sum along axis 0?", None, 1, now),
-        ("dm_2", "u_teacher_1", "u_student_1", "c_cs301", "Hi Alex! Always sum along axis 0 with keepdims=True so the shape remains (1, hidden_dim).", None, 1, now),
-        ("dm_3", "u_student_2", "u_teacher_1", "c_cs301", "Prof. Turing, I flagged Slide 4 on Adam optimizer - your extra Jupyter notebook was super helpful, thanks!", "f_2", 0, now),
-    ]
-    cursor.executemany("INSERT INTO direct_messages VALUES (?, ?, ?, ?, ?, ?, ?, ?)", dms)
-
+    # ZERO PRESET FLAGS, ZERO PRESET COMMENTS, ZERO PRESET DUMMY USERS
     conn.commit()
 
 if __name__ == "__main__":
-    init_db()
-    print("Database initialized and updated successfully.")
+    init_db(reset=True)
+    print("Database completely cleaned: Zero dummy accounts, zero flags, only CSD233 with 3 official lecture slide decks.")

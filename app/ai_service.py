@@ -3,165 +3,333 @@ import json
 import httpx
 from datetime import datetime
 
-# Optional external API keys (Free tier Gemini or OpenAI if configured)
+# Optional external API keys (Gemini or OpenAI if configured)
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 
-async def query_ai(selected_text: str, prompt_type: str, context_topic: str = "") -> dict:
+async def query_ai(selected_text: str, prompt_type: str, context_topic: str = "", custom_query: str = "") -> dict:
     """
     Handles inline AI copilot queries directly on lecture slides and materials.
-    Supports Explain, Simplify (ELI5), Real-World Example, Practice Quiz, and Custom Solve.
+    Supports Explain, Simplify (ELI5), Real-World Example, Practice Quiz, and Custom Student Questions.
     """
-    clean_text = selected_text.strip()
+    clean_text = selected_text.strip() if selected_text else ""
+    user_query = custom_query.strip() if custom_query else ""
     
-    # Check if Gemini API is available
+    # Check if Gemini API is configured
     if GEMINI_API_KEY:
         try:
-            return await _call_gemini(clean_text, prompt_type, context_topic)
+            return await _call_gemini(clean_text, prompt_type, context_topic, user_query)
         except Exception as e:
-            print(f"[AI Service] Gemini call failed, falling back to built-in engine: {e}")
+            print(f"[AI Service] Gemini call failed, falling back to built-in contextual engine: {e}")
 
-    # Built-in contextual AI Engine (Guaranteed 100% Free, zero latency, highly accurate)
-    return _generate_local_contextual_response(clean_text, prompt_type, context_topic)
+    # Built-in contextual AI Engine (Tailored for CSD233 Design Thinking & Innovation + General Learning)
+    return _generate_contextual_response(clean_text, prompt_type, context_topic, user_query)
 
-def _generate_local_contextual_response(text: str, prompt_type: str, context: str) -> dict:
-    lower_text = text.lower()
+def _generate_contextual_response(text: str, prompt_type: str, context: str, user_query: str = "") -> dict:
+    query_lower = (user_query + " " + text).lower()
     
+    # 0. CUSTOM STUDENT QUESTION (Direct Q&A in context)
+    if user_query:
+        return _answer_custom_question(user_query, text, context)
+        
     # 1. EXPLAIN
     if prompt_type == "explain":
-        if "chain rule" in lower_text or "multivariate" in lower_text:
+        if any(k in query_lower for k in ["vuca", "volatility", "uncertainty", "complexity", "ambiguity"]):
             return {
-                "title": "Chain Rule in Computational Graphs",
-                "badge": "Concept Explanation",
+                "title": "VUCA Framework in Modern Innovation",
+                "badge": "Design Strategy",
                 "content": (
-                    "**Why this matters in Neural Networks:**\n\n"
-                    "1. **The Core Intuition:** When you compute an error (loss) at the output, every intermediate layer contributed to that error. The chain rule tells us *exactly how much* a microscopic nudge in weight $W$ alters the final loss $L$.\n\n"
-                    "2. **Reverse Accumulation (Backprop):** Rather than evaluating derivatives from input to output (which scales poorly with millions of parameters), we traverse backwards from $L$ to the inputs. Each node multiplies its incoming upstream gradient by its local Jacobian matrix:\n"
-                    "   $$\\frac{\\partial L}{\\partial x} = \\frac{\\partial L}{\\partial y} \\cdot \\frac{\\partial y}{\\partial x}$$\n\n"
-                    "3. **Key Takeaway:** Gradients flow backwards like water in pipes; split paths add together, and sequential operations multiply together."
+                    "**Understanding the VUCA Landscape:**\n\n"
+                    "• **V - Volatility:** Rapid, unpredictable rate of change (e.g. abrupt market disruptions, technology shifts).\n"
+                    "• **U - Uncertainty:** Lack of predictability; the past is no longer a reliable predictor of the future.\n"
+                    "• **C - Complexity:** Multiple interconnected factors with confounding cause-and-effect loops.\n"
+                    "• **A - Ambiguity:** Haziness of reality; the potential for misreads and mixed meanings.\n\n"
+                    "**Why Design Thinking is Essential in a VUCA World:**\n"
+                    "Traditional analytical management relies on historical data and linear extrapolation, which fail during volatile turbulence. "
+                    "Design Thinking provides an iterative, human-centered toolkit that allows innovators to prototype rapidly, reduce ambiguity through early user testing, and adapt fluidly."
                 ),
-                "key_takeaway": "Backpropagation is simply applying the multivariate chain rule backwards through an acyclic computation graph."
+                "key_takeaway": "Counter Volatility with Vision, Uncertainty with Understanding, Complexity with Clarity, and Ambiguity with Agility."
             }
-        elif "vanishing" in lower_text or "exploding" in lower_text or "sigmoid" in lower_text:
+        elif any(k in query_lower for k in ["wicked", "tame problem", "social problem"]):
             return {
-                "title": "The Vanishing Gradients Phenomenon",
-                "badge": "Core Theory",
+                "title": "Wicked Problems vs. Tame Problems",
+                "badge": "Problem Framing",
                 "content": (
-                    "**Mathematical Breakdown:**\n\n"
-                    "• The derivative of the standard Sigmoid function is:\n"
-                    "  $$\\sigma'(z) = \\sigma(z)(1 - \\sigma(z))$$\n"
-                    "• The peak value of this derivative is $0.25$ (at $z = 0$). For any saturated value ($|z| > 4$), the derivative drops to $< 0.01$.\n\n"
-                    "• When backpropagating through $L$ layers:\n"
-                    "  $$\\frac{\\partial L}{\\partial W_1} = \\prod_{i=1}^{L} (W_i \\cdot \\sigma'(z_i))$$\n"
-                    "• Multiplying numbers smaller than $0.25$ repeatedly causes the gradient at early layers to vanish exponentially towards $0$. As a result, early layers stop updating!\n\n"
-                    "**Modern Solutions:** Switch to ReLU/LeakyReLU, add Residual Skip Connections (ResNets), and apply Layer/Batch Normalization."
+                    "**What defines a 'Wicked Problem'? (Rittel & Webber):**\n\n"
+                    "1. **No Definitive Formulation:** The problem cannot be clearly defined without simultaneously proposing a solution.\n"
+                    "2. **No Stopping Rule:** Unlike mathematical proofs or engineering calculations, you never arrive at a 100% 'solved' state—only 'better or worse'.\n"
+                    "3. **No Immediate or Ultimate Test:** Solutions generate long-term unintended ripple effects.\n"
+                    "4. **Every Wicked Problem is a Symptom of Another Problem:** E.g., Malnutrition is tied to poverty, supply chains, education, and cultural norms.\n\n"
+                    "**Comparison with Tame Problems:**\n"
+                    "• *Tame Problem:* Playing chess, writing an algorithm, building a bridge with known specifications. Has a clear stopping point and testable correctness.\n"
+                    "• *Wicked Problem:* Redesigning rural healthcare, solving climate resilience, poverty reduction."
                 ),
-                "key_takeaway": "Early layers starve for gradient updates when non-linear activations have derivatives strictly bounded below 1.0."
+                "key_takeaway": "Wicked problems cannot be solved with linear logic; they require empathy, continuous experimentation, and stakeholder co-design."
             }
-        elif "adam" in lower_text or "momentum" in lower_text or "optimizer" in lower_text:
+        elif any(k in query_lower for k in ["empathy", "empathize", "user-centered", "human-centered"]):
             return {
-                "title": "Adam (Adaptive Moment Estimation) Optimizer",
-                "badge": "Optimization",
+                "title": "Empathy as the First Principle of Innovation",
+                "badge": "Human-Centred Mindset",
                 "content": (
-                    "**Why standard SGD isn't enough:**\n"
-                    "Standard Gradient Descent uses a single global learning rate. In steep ravines, it oscillates wildly; on flat plateaus, it crawls.\n\n"
-                    "**How Adam Solves It:**\n"
-                    "1. **First Moment ($m_t$ - Momentum):** Smooths oscillations by computing an exponential moving average of past gradients (like a heavy ball rolling downhill).\n"
-                    "2. **Second Moment ($v_t$ - Adaptive Scaling):** Keeps track of squared gradients. Weights with consistently large gradients get smaller step sizes, while infrequent or small gradients get boosted.\n"
-                    "3. **Bias Correction:** Fixes initial zero-bias so early steps don't undershoot."
+                    "**The Core Philosophy:**\n"
+                    "Empathy is the foundational stage of Design Thinking. It shifts innovators from *self-referential design* ('What would I want?') to *user-experiential reality* ('What do they genuinely experience?').\n\n"
+                    "**The Three Pillars of Needfinding:**\n"
+                    "1. **Observation:** Watching users in their natural habitat without disturbing their routine (discovering unarticulated workarounds).\n"
+                    "2. **Engagement (Interviewing):** Asking open-ended 'Why?' questions to uncover emotional drivers, frustrations, and latent values.\n"
+                    "3. **Immersion:** Experiencing what the user experiences firsthand (e.g., spending a night in a rural clinic or wearing visual-impairment goggles).\n\n"
+                    "**Key Distinction:** *Sympathy* feels sorry for someone; *Empathy* steps into their shoes to design with them."
                 ),
-                "key_takeaway": "Adam provides individualized, adaptive step sizes per parameter by tracking both gradient momentum and variance."
+                "key_takeaway": "Users rarely articulate their true latent needs in surveys; deep observational empathy uncovers what they do, not just what they say."
+            }
+        elif any(k in query_lower for k in ["life saving dot", "jeevandhini", "aarambh", "embrace", "case study", "bindi"]):
+            return {
+                "title": "Frugal Social Innovation & Empathy Case Studies",
+                "badge": "Case Analysis",
+                "content": (
+                    "**1. Life Saving Dot (Jeevandhini Bindi):**\n"
+                    "• *Challenge:* Severe iodine deficiency in rural Indian women causing anemia, pregnancy complications, and goitre. Supplements and pills suffered from poor compliance.\n"
+                    "• *Empathy Insight:* Women wear a religious/cultural bindi daily on their forehead without fail.\n"
+                    "• *Solution:* Embed 100-150 mcg of iodine into daily wearable bindis absorbed transdermally through the skin!\n\n"
+                    "**2. Aarambh Help Desk (Desk-cum-Schoolbag):**\n"
+                    "• *Challenge:* Rural schoolchildren sitting hunched on damp classroom floors for 6 hours daily with poor posture, leading to fatigue and back ailments.\n"
+                    "• *Empathy Insight:* Desks are too expensive, but every child needs a schoolbag made from locally recyclable materials.\n"
+                    "• *Solution:* A waterproof, foldable corrugated cardboard schoolbag costing under ₹15 that unfolds into an ergonomic desk!\n\n"
+                    "**3. Embrace Infant Warmer:**\n"
+                    "• *Challenge:* Traditional hospital incubators cost $20,000+ and require constant electricity, which rural clinics lack.\n"
+                    "• *Solution:* A phase-change wax sleeping bag warmable with boiling water costing under $25, saving 300,000+ premature babies."
+                ),
+                "key_takeaway": "Groundbreaking solutions respect existing cultural rituals and resource constraints rather than imposing foreign technology."
+            }
+        elif any(k in query_lower for k in ["ai", "artificial intelligence", "lifecycle", "machine learning"]):
+            return {
+                "title": "AI in the Design Thinking Lifecycle",
+                "badge": "AI + Design Thinking",
+                "content": (
+                    "**How Artificial Intelligence Powers Modern Design Innovation:**\n\n"
+                    "• **Empathize & Discover:** AI algorithms analyze thousands of user reviews, social sentiment signals, and audio interview transcripts to cluster latent user pain points in seconds.\n"
+                    "• **Define & Synthesize:** Generative LLMs help frame 'How Might We' (HMW) statements across contrasting target personas.\n"
+                    "• **Ideate:** Multi-modal AI acts as a creative co-pilot, generating 50+ divergent concept sketches and lateral variations.\n"
+                    "• **Prototype:** Synthetic interactive prototypes, automated UI wireframes, and conversational agents created in hours instead of weeks.\n\n"
+                    "**The Golden Rule:** AI scales divergence and synthesis, but **Human Empathy** remains essential for validation, ethical discernment, and emotional resonance."
+                ),
+                "key_takeaway": "AI is the ultimate divergence engine; human designers are the ultimate convergence and value-alignment filter."
             }
         else:
+            # Dynamic Contextual Breakdown for any selected text
             return {
-                "title": f"Explanation: {text[:45]}...",
-                "badge": "AI Analysis",
+                "title": f"Contextual Analysis: {text[:45]}...",
+                "badge": "Design Concept",
                 "content": (
-                    f"**Contextual Overview:**\n\n"
-                    f"The selected passage **\"{text}\"** represents a critical building block within {context or 'this lecture'}.\n\n"
-                    "**Key Components:**\n"
-                    "• **Formal Definition:** It establishes the operational relationship between intermediate parameters and global objectives.\n"
-                    "• **Why it matters:** Without this principle, models either overfit, fail to converge, or run into numerical instability.\n"
-                    "• **Practical usage:** In production architectures, this calculation is typically accelerated on GPU tensor cores via vectorized matrix kernels."
+                    f"**Focus Concept:**\n"
+                    f"> *\"{text}\"*\n\n"
+                    f"**Role in {context or 'Design Thinking & Innovation'}:**\n"
+                    f"This concept is integral to problem formulation and human-centered design. In practical innovation sprints, understanding this distinction prevents teams from solving the wrong problem with premature solutions.\n\n"
+                    "**Key Dimensions to Keep in Mind:**\n"
+                    "• **User Empathy:** How does this directly influence the stakeholder's daily lived experience?\n"
+                    "• **Divergence vs. Convergence:** Does this stage require generating wide alternatives or narrowing down to a focused decision?\n"
+                    "• **Actionable Application:** Teams should prototype a tangible test rather than debating theoretical merits."
                 ),
-                "key_takeaway": "Mastering this concept allows you to debug training convergence failures and architecture bottlenecks."
+                "key_takeaway": "Always validate this concept against real user behaviors before committing engineering and design resources."
             }
 
     # 2. SIMPLIFY (ELI5)
     elif prompt_type == "simplify":
-        return {
-            "title": "Explain Like I'm 5 (ELI5)",
-            "badge": "Intuitive Analogy",
-            "content": (
-                "**Imagine you are playing a game of Telephone with 10 friends in a line:**\n\n"
-                f"• You are trying to guess a mystery number, and each friend whispers a clue to the next person.\n\n"
-                f"• If each friend whispers at **half the volume** of the previous person, by the time the message reaches the 1st person, the whisper is completely silent! That's exactly what happens in **\"{text[:40]}\"**.\n\n"
-                "• Instead of using whispers (Sigmoid), engineers use megaphones or express mail (Skip Connections & ReLU) so the message never fades away!"
-            ),
-            "key_takeaway": "Keep the signal strong all the way from the back of the line to the front."
-        }
+        if any(k in query_lower for k in ["vuca", "wicked"]):
+            return {
+                "title": "Explain Like I'm 5: Wicked Problems & VUCA",
+                "badge": "ELI5 Analogy",
+                "content": (
+                    "**Imagine trying to solve a jigsaw puzzle where:**\n\n"
+                    "1. The pieces keep changing shape while you hold them (*Volatility*).\n"
+                    "2. There is no picture on the box to guide you (*Uncertainty*).\n"
+                    "3. When you connect two pieces, three other pieces in the room change color (*Complexity*).\n"
+                    "4. And two people looking at the puzzle disagree on what game you are even playing (*Ambiguity*)!\n\n"
+                    "That is a **Wicked Problem**. You can't just follow a rulebook. Instead, you try small experiments, see what happens, and adapt step-by-step!"
+                ),
+                "key_takeaway": "You don't solve a wicked problem in one move; you learn by making small, low-risk moves."
+            }
+        elif any(k in query_lower for k in ["empathy", "bindi", "aarambh", "dot"]):
+            return {
+                "title": "Explain Like I'm 5: Empathy in Innovation",
+                "badge": "ELI5 Analogy",
+                "content": (
+                    "**Imagine you want to help a friend who keeps forgetting to take their daily vitamin:**\n\n"
+                    "• **Non-Empathic Solution:** Shout at them, send 10 annoying phone alarms, or give them a giant pill bottle they hate looking at.\n"
+                    "• **Empathic Solution (Like the Life Saving Dot):** Notice that your friend always eats an apple every morning at 8:00 AM. You put the vitamin naturally right into their morning snack routine!\n\n"
+                    "Design Thinking means finding what people **already love doing**, and designing the solution to fit naturally into their lives without forcing them to change."
+                ),
+                "key_takeaway": "Design for how humans actually live, not how you wish they would live."
+            }
+        else:
+            return {
+                "title": "Explain Like I'm 5 (ELI5)",
+                "badge": "Intuitive Breakdown",
+                "content": (
+                    f"**Here's the simplest way to understand this:**\n\n"
+                    f"When we look at **\"{text[:45]}\"**, don't get trapped in complicated jargon. "
+                    "Think of it like cooking a brand new meal for someone who has allergies:\n\n"
+                    "• You don't guess what they like—you ask them and watch what they eat.\n"
+                    "• You don't cook 50 plates at once—you give them a small taste-test spoonful first.\n"
+                    "• If they like it, you make the full dish!\n\n"
+                    "That's the entire secret: understand first, test tiny, improve fast."
+                ),
+                "key_takeaway": "Test with small spoons before serving the whole feast."
+            }
 
-    # 3. EXAMPLE
+    # 3. REAL-WORLD EXAMPLE
     elif prompt_type == "example":
-        return {
-            "title": "Real-World & Code Example",
-            "badge": "Practical Application",
-            "content": (
-                "**Python Implementation:**\n\n"
-                "```python\n"
-                "import numpy as np\n\n"
-                "# Forward computation\n"
-                "def sigmoid(z):\n"
-                "    return 1.0 / (1.0 + np.exp(-z))\n\n"
-                "# Exact gradient derivation\n"
-                "def sigmoid_grad(z):\n"
-                "    s = sigmoid(z)\n"
-                "    return s * (1.0 - s)  # Max value is 0.25 at z=0\n\n"
-                "# Test with sample activations\n"
-                "test_points = np.array([-5.0, 0.0, 5.0])\n"
-                "print('Gradients:', sigmoid_grad(test_points))\n"
-                "# Output: [0.0066, 0.2500, 0.0066]\n"
-                "```\n\n"
-                "**Real-World Scenario:** Self-driving perception models process camera frames through 50+ convolutional layers. Using residual blocks ensures emergency braking signals reach the primary input feature map in under 5 milliseconds."
-            ),
-            "key_takeaway": "Test your activations at the extremes (large positive, zero, large negative) to verify stability."
-        }
+        if any(k in query_lower for k in ["bindi", "iodine", "life saving dot"]):
+            return {
+                "title": "Case Study: The Life Saving Dot (Jeevandhini)",
+                "badge": "Frugal Healthcare",
+                "content": (
+                    "**Problem Statement:** Rural women in Maharashtra & UP suffered massive health crises due to iodine deficiency. Pills were rejected or forgotten.\n\n"
+                    "**The Breakthrough Insight:** The Bindi is an uncompromised daily ritual worn by over 300 million Indian women.\n\n"
+                    "**The Innovation:** Developed a bindi coated with iodine that delivers the daily requirement (100–150 mcg) through transdermal skin absorption throughout the day.\n\n"
+                    "**Cost:** Less than 10 paise per bindi.\n"
+                    "**Impact:** Won 2 Cannes Lions Grand Prix awards and improved maternal health indicators across 100+ rural villages."
+                ),
+                "key_takeaway": "The best product is one that requires zero behavioral change from the end user."
+            }
+        elif any(k in query_lower for k in ["aarambh", "desk", "schoolbag"]):
+            return {
+                "title": "Case Study: Help Desk (Aarambh NGO)",
+                "badge": "Ergonomic Social Design",
+                "content": (
+                    "**Problem Statement:** Over 80% of rural schools in India lack desks and benches. Students sit hunched over paper notebooks on dirt floors for 6 hours.\n\n"
+                    "**Design Constraints:** Zero budget from rural schools, rugged village environment, long walking distances.\n\n"
+                    "**The Solution:** Using discarded carton boxes, Aarambh designed a stencil cut-out. Children use it as a bookbag on the walk to school, and inside the classroom it folds into a sturdy, ergonomic student desk.\n\n"
+                    "**Cost:** Under ₹15 ($0.20 USD).\n"
+                    "**Result:** Improved penmanship, 40% reduction in spinal strain complaints, and increased school attendance."
+                ),
+                "key_takeaway": "Extreme constraints breed extreme creativity. Cheap corrugated board solved a multi-crore infrastructure deficit."
+            }
+        else:
+            return {
+                "title": f"Real-World Application: {text[:40]}...",
+                "badge": "Industry Implementation",
+                "content": (
+                    f"**Case Application of \"{text}\":**\n\n"
+                    "**Industry Context:** When Airbnb was near bankruptcy in 2009, the founders noticed revenue was stuck at $200/week.\n\n"
+                    "**The Empathy Shift:** Instead of writing more backend code, Paul Graham told them: *'Go to New York, meet the hosts, and see what the listings actually look like.'*\n\n"
+                    "**The Discovery:** The photos posted by hosts were blurry and taken with old flip phones. Nobody wanted to rent a room they couldn't see clearly.\n\n"
+                    "**The Prototype:** The founders rented a $500 DSLR camera, knocked on doors in NYC, and took high-resolution photos for free. A week later, weekly revenue doubled to $400, sparking the company's hyper-growth trajectory."
+                ),
+                "key_takeaway": "Do things that don't scale first to build deep empathy with your core users."
+            }
 
-    # 4. QUIZ
+    # 4. PRACTICE QUIZ
     elif prompt_type == "quiz":
-        return {
-            "title": "Quick Check: 60-Second Challenge",
-            "badge": "Self-Quiz",
-            "content": (
-                "**Question 1:** What is the maximum value of the derivative of the standard Sigmoid function?\n"
-                "  • A) 1.0\n"
-                "  • B) 0.5\n"
-                "  • C) 0.25 *(Correct! Happens at $z=0$)*\n"
-                "  • D) 0.0\n\n"
-                "**Question 2:** Which architecture technique directly counters gradient degradation across very deep networks?\n"
-                "  • A) Increasing batch size to infinity\n"
-                "  • B) Residual skip connections (ResNet)\n"
-                "  • C) Removing all non-linearities\n\n"
-                "💡 *Need more practice? Flag this slide or start a thread with your classmates!*"
-            ),
-            "key_takeaway": "Self-testing immediately after reading reinforces neural pathways for long-term retention."
-        }
+        if any(k in query_lower for k in ["wicked", "vuca"]):
+            return {
+                "title": "Concept Check: Wicked Problems & VUCA",
+                "badge": "Interactive Check",
+                "content": (
+                    "**Question 1:** Which of the following is an intrinsic characteristic of a 'Wicked Problem'?\n"
+                    "  • A) It has an obvious mathematical stopping point\n"
+                    "  • B) Every wicked problem can be treated in isolation\n"
+                    "  • C) There is no definitive test of whether a solution is ultimately right or wrong *(Correct!)*\n"
+                    "  • D) It can be solved once and for all with a computer program\n\n"
+                    "**Question 2:** In the VUCA model, what is the recommended design strategy to counter 'Ambiguity'?\n"
+                    "  • A) Strict adherence to old 5-year plans\n"
+                    "  • B) Rapid iterative experimentation and agility *(Correct!)*\n"
+                    "  • C) Disregarding all stakeholder feedback\n\n"
+                    "💡 *Tip: Discuss these questions with your peers in the right sidebar chat!*"
+                ),
+                "key_takeaway": "Wicked problems require continuous multi-perspective feedback loops."
+            }
+        else:
+            return {
+                "title": "Concept Check: Human-Centred Design",
+                "badge": "Quick Quiz",
+                "content": (
+                    "**Question 1:** Why is direct observation considered more reliable than user survey questionnaires in the Empathize stage?\n"
+                    "  • A) Surveys take longer to fill out\n"
+                    "  • B) Users often say what they think you want to hear, but behavior reveals unarticulated workarounds *(Correct!)*\n"
+                    "  • C) Observation requires no preparation\n\n"
+                    "**Question 2:** What is the primary objective of an iterative prototype in Design Thinking?\n"
+                    "  • A) To build a final, fully functional commercial product\n"
+                    "  • B) To test assumptions and fail early at minimum cost *(Correct!)*\n"
+                    "  • C) To satisfy patent office filing requirements\n\n"
+                    "💡 *You can save this question to your slide flags by clicking below!*"
+                ),
+                "key_takeaway": "Prototypes are questions disguised as objects."
+            }
 
-    # Default / Custom
+    # Default fallback
     return {
-        "title": "AI Assistant Response",
-        "badge": "Analysis",
-        "content": f"Analyzing: **{text}**\n\nThis concept is crucial for your upcoming homework and exam. Focus on deriving the relationship on paper, verifying the matrix dimensions, and checking edge cases when values approach zero.",
-        "key_takeaway": "Review the slide notes and drop a flag if you want Prof. Turing to review this in class."
+        "title": "Contextual AI Insight",
+        "badge": "Design Thinking Guide",
+        "content": f"Analyzing: **\"{text}\"**\n\nThis principle forms a cornerstone of human-centered innovation. In your upcoming design presentation, emphasize how this concept bridges user empathy with tangible problem resolution.",
+        "key_takeaway": "Connect every technical decision back to the human stakeholder it serves."
     }
 
-async def _call_gemini(text: str, prompt_type: str, context: str) -> dict:
+def _answer_custom_question(question: str, selected_text: str, context: str) -> dict:
+    q_low = question.lower()
+    
+    # Intelligent response based on the question
+    if "difference" in q_low and ("wicked" in q_low or "tame" in q_low):
+        content = (
+            "**Difference Between Wicked and Tame Problems:**\n\n"
+            "| Dimension | Tame Problem | Wicked Problem |\n"
+            "| :--- | :--- | :--- |\n"
+            "| **Definition** | Clear formulation with known rules (e.g. Chess, Tax calculation) | No definitive formulation; defining it depends on how you solve it |\n"
+            "| **Stopping Rule** | Clear end state (Checkmate, Solved equation) | No natural stopping point; you stop when resources or time run out |\n"
+            "| **Evaluation** | Objectively True or False | Subjectively Better or Worse |\n"
+            "| **Reversibility** | Solutions can be tested without catastrophic harm | Every intervention has irreversible real-world ripple effects |\n\n"
+            f"**In this Lecture:** {selected_text or 'Social innovation problems like rural hygiene or healthcare are prototypical wicked problems.'}"
+        )
+    elif "bindi" in q_low or "life saving dot" in q_low or "iodine" in q_low:
+        content = (
+            "**The Core Design Genius of the Life Saving Dot (Jeevandhini Bindi):**\n\n"
+            "1. **Zero Behavioral Change:** Rather than trying to educate millions of women to swallow daily medical pills, it leveraged an existing 2,000-year-old cultural practice.\n"
+            "2. **Transdermal Drug Delivery:** The skin on the forehead (between the eyebrows) is highly vascular, making it an optimal site for transdermal iodine diffusion.\n"
+            "3. **Affordability & Accessibility:** Distributed through existing village Kirana stores alongside ordinary cosmetics for less than 10 paise per day."
+        )
+    elif "aarambh" in q_low or "schoolbag" in q_low or "desk" in q_low:
+        content = (
+            "**Key Innovations of the Aarambh Help Desk:**\n\n"
+            "• **Dual Functionality:** Serves as a waterproof schoolbag during transit and a 20-degree ergonomic inclined writing desk in the classroom.\n"
+            "• **Material Choice:** Made entirely from discarded shipping carton cardboard, making it 100% recyclable, ultra-lightweight, and cheap (< ₹15).\n"
+            "• **Direct Empathy Outcome:** Solved the widespread pediatric back pain and bad posture suffered by rural students sitting hunched on dirt floors."
+        )
+    elif "vuca" in q_low:
+        content = (
+            "**How VUCA Applies to This Material:**\n\n"
+            "• **Volatility:** Sudden changes in climate, market, or societal policies that disrupt existing systems.\n"
+            "• **Uncertainty:** Inability to predict future outcomes using past data alone.\n"
+            "• **Complexity:** Hundreds of interconnected stakeholders (patients, doctors, insurers, governments).\n"
+            "• **Ambiguity:** Unclear signals with multiple conflicting interpretations.\n\n"
+            "**Design Thinking Solution:** Build small, rapid prototypes to learn your way through the ambiguity instead of spending months writing a rigid master plan."
+        )
+    else:
+        content = (
+            f"**Direct Answer to your Question:**\n\n"
+            f"> *\"{question}\"*\n\n"
+            f"**In Context of \"{selected_text or context or 'Design Thinking'}\":**\n"
+            "1. **Core Principle:** In human-centered design, problems are never viewed strictly through an abstract technical lens—they are framed around human behavior and systemic constraints.\n"
+            "2. **Methodological Next Step:** To validate this during a sprint, test your assumption by interviewing at least 3-5 representative stakeholders and observing where their actual actions diverge from their stated intentions.\n"
+            "3. **Presentation Tip:** When presenting to faculty or peers, highlight this exact challenge and show how an iterative prototype resolved the uncertainty."
+        )
+        
+    return {
+        "title": f"Q&A: {question[:45]}...",
+        "badge": "Interactive AI Answer",
+        "content": content,
+        "key_takeaway": "Great question! You can click 'Save to Slide Flag' below to pin this answer for the whole class."
+    }
+
+async def _call_gemini(text: str, prompt_type: str, context: str, user_query: str) -> dict:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={GEMINI_API_KEY}"
-    system_instruction = f"You are an expert AI teaching assistant in an interactive Learning Management System (LMS). Provide concise, clear, accurate, markdown-formatted help. Prompt request: {prompt_type}. Topic: {context}."
+    system_instruction = f"You are an expert AI teaching assistant in an interactive Learning Management System (LMS) for CSD233 Design Thinking & Innovation. Provide concise, clear, accurate, markdown-formatted help. Prompt request: {prompt_type}. Topic: {context}."
+    user_prompt = f"{system_instruction}\n\nSelected lecture snippet:\n\"{text}\"\n"
+    if user_query:
+        user_prompt += f"\nStudent's specific question: {user_query}\n"
+        
     payload = {
         "contents": [{
             "parts": [
-                {"text": f"{system_instruction}\n\nSelected text from lecture material:\n\"{text}\""}
+                {"text": user_prompt}
             ]
         }]
     }

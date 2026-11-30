@@ -54,47 +54,59 @@
         </div>
       </div>
 
-      <!-- Course Dropdown -->
-      <div class="relative">
+      <!-- Course Dropdown & Add Subject Button -->
+      <div class="flex items-center gap-2">
         <select id="courseSelect" onchange="onCourseChange()" class="bg-slate-100 hover:bg-slate-200 border-none rounded-lg text-sm font-semibold py-1.5 pl-3 pr-8 text-slate-700 focus:ring-2 focus:ring-indigo-500 cursor-pointer transition">
           <!-- Populated dynamically -->
         </select>
+        <button onclick="openCreateSubjectModal()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition" title="Add New Subject / Course">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          <span>New Subject</span>
+        </button>
       </div>
     </div>
 
     <!-- Right Controls: Role Switcher, Heatmap, DMs, Profile -->
     <div class="flex items-center gap-3">
       
-      <!-- Role Switcher (Test both Student and Teacher!) -->
-      <div class="flex items-center gap-2 bg-slate-100 p-1 rounded-xl text-xs font-medium">
-        <span class="text-slate-500 px-2">Viewing as:</span>
-        <button id="switchStudentBtn" onclick="switchUserRole('u_student_1')" class="px-2.5 py-1 rounded-lg transition font-semibold">
-          🎓 @alex_cs (Student)
+      <!-- Dynamic User / Role Login Controls -->
+      <div class="flex items-center gap-2">
+        <span id="dashboardModeBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white">STUDENT WORKSPACE</span>
+
+        <!-- Document Upload Button (Teacher or Student) -->
+        <button onclick="openDocUploadModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">
+          <i data-lucide="file-up" class="w-4 h-4"></i>
+          <span>Upload Document</span>
         </button>
-        <button id="switchTeacherBtn" onclick="switchUserRole('u_teacher_1')" class="px-2.5 py-1 rounded-lg transition font-semibold">
-          👨‍🏫 @prof_alan (Teacher)
+
+        <!-- Teacher-Only Confusion Heatmap Button -->
+        <button onclick="openHeatmapModal()" class="teacher-only flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition" title="Teacher Pre-Lecture Confusion Heatmap">
+          <i data-lucide="flame" class="w-4 h-4 text-rose-500"></i>
+          <span>Teacher Heatmap</span>
+          <span id="headerFlagCount" class="ml-1 px-1.5 py-0.2 bg-rose-500 text-white rounded-full text-[10px]">0</span>
+        </button>
+
+        <!-- Switch Account / Logout -->
+        <button onclick="logout()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition" title="Switch User / Logout">
+          <i data-lucide="log-out" class="w-4 h-4"></i>
         </button>
       </div>
 
-      <!-- Teacher Confusion Heatmap Button -->
-      <button onclick="openHeatmapModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition">
-        <i data-lucide="flame" class="w-4 h-4 text-rose-500"></i>
-        <span>Confusion Heatmap</span>
-        <span id="headerFlagCount" class="ml-1 px-1.5 py-0.2 bg-rose-500 text-white rounded-full text-[10px]">3</span>
-      </button>
-
       <!-- Instagram-Style Direct Message Drawer Toggle Button -->
-      <button onclick="toggleDMDrawer()" class="relative p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+      <button onclick="toggleDMDrawer()" class="relative p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition" title="Direct Messages">
         <i data-lucide="message-circle" class="w-5 h-5"></i>
         <span id="dmUnreadBadge" class="absolute top-1 right-1 w-2.5 h-2.5 bg-indigo-600 rounded-full border-2 border-white hidden"></span>
       </button>
 
       <!-- User Avatar / Handle -->
-      <div class="flex items-center gap-2.5 pl-2 border-l border-slate-200">
+      <div onclick="openLoginModal()" class="flex items-center gap-2.5 pl-2 border-l border-slate-200 cursor-pointer hover:opacity-80 transition" title="Click to Switch Account / Login with ID">
         <img id="currentAvatar" src="" class="w-9 h-9 rounded-full object-cover border border-slate-200 shadow-sm" alt="Avatar">
         <div class="text-left hidden md:block">
           <p id="currentName" class="text-xs font-bold text-slate-800 leading-tight"></p>
-          <p id="currentHandle" class="text-[11px] font-medium text-indigo-600"></p>
+          <div class="flex items-center gap-1">
+            <span id="currentHandle" class="text-[11px] font-medium text-indigo-600"></span>
+            <span id="currentRoleBadge" class="text-[9px] px-1.5 py-0.2 rounded font-bold uppercase bg-slate-100 text-slate-600">STUDENT</span>
+          </div>
         </div>
       </div>
     </div>
@@ -164,10 +176,16 @@
         </div>
 
         <div class="flex items-center gap-2">
-          <!-- Pin Mode Toggle -->
-          <button id="pinModeBtn" onclick="togglePinMode()" class="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition border border-slate-300 bg-white hover:bg-slate-50 text-slate-700">
+          <!-- Pin Mode Toggle (Students only) -->
+          <button id="pinModeBtn" onclick="togglePinMode()" class="student-only flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition border border-slate-300 bg-white hover:bg-slate-50 text-slate-700">
             <i data-lucide="map-pin" class="w-3.5 h-3.5 text-indigo-600"></i>
             <span>Drop Pin to Flag</span>
+          </button>
+
+          <!-- Ask AI Assistant Button (Instant Slide Analysis) -->
+          <button onclick="openAIModalForCurrentSlide()" class="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 shadow-xs" title="Ask AI about this slide concept">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-500"></i>
+            <span>Ask AI</span>
           </button>
 
           <!-- Slide Carousel Controls (if slides) -->
@@ -191,7 +209,7 @@
               <span class="text-xs font-mono font-extrabold px-2 py-1 rounded bg-indigo-600 text-white" id="slideBadgeNumber">SLIDE 01</span>
               <h1 id="slideHeadline" class="text-xl font-bold text-slate-900 tracking-tight"></h1>
             </div>
-            <span class="text-xs text-slate-400 font-medium">CS301 Fall Lecture Series</span>
+            <span id="courseLectureSubtitle" class="text-xs text-slate-400 font-medium">CSD233 · Design Thinking & Innovation</span>
           </div>
 
           <!-- Slide Body Content (Selectable text + math) -->
@@ -202,43 +220,6 @@
           <!-- Pinned Flag Markers on this Slide Canvas -->
           <div id="canvasPinsOverlay" class="absolute inset-0 pointer-events-none">
             <!-- Rendered coordinate pins with pointer-events-auto -->
-          </div>
-        </div>
-
-        <!-- VIDEO VIEWER (Alternative Mode) -->
-        <div id="videoContainerCard" class="w-full max-w-4xl bg-white rounded-2xl shadow-sm border border-slate-200 p-6 hidden">
-          <div class="relative bg-black rounded-xl overflow-hidden aspect-video flex flex-col justify-end p-6">
-            <!-- Simulated Video Scene -->
-            <div class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-white text-center p-8">
-              <div>
-                <div class="w-16 h-16 rounded-full bg-white/10 backdrop-blur flex items-center justify-center mx-auto mb-4 border border-white/20">
-                  <i data-lucide="play" class="w-8 h-8 text-white fill-white ml-1"></i>
-                </div>
-                <h3 id="videoTitleDisplay" class="text-lg font-bold">Lecture 04 Video Stream</h3>
-                <p class="text-xs text-slate-300 mt-1">Simulated lecture recording with timestamp annotation.</p>
-              </div>
-            </div>
-
-            <!-- Video Timeline & Scrub Bar with Flag Markers -->
-            <div class="relative z-10 bg-slate-900/80 backdrop-blur p-3 rounded-lg border border-white/10">
-              <div class="flex items-center justify-between text-xs text-white font-mono mb-2">
-                <span id="videoCurrentTime">03:30</span>
-                <span id="videoTotalDuration">06:00</span>
-              </div>
-              <div class="relative w-full h-3 bg-slate-700 rounded-full cursor-pointer" onclick="seekVideo(event)">
-                <div id="videoProgressBar" class="h-full bg-indigo-500 rounded-full w-[58%]"></div>
-                <!-- Timeline Markers -->
-                <div id="videoTimelineMarkers" class="absolute inset-0"></div>
-              </div>
-              <div class="flex items-center justify-between mt-3">
-                <button onclick="toggleVideoPlay()" class="text-white hover:text-indigo-400 text-xs font-semibold flex items-center gap-1.5">
-                  <i data-lucide="play" class="w-4 h-4"></i> <span>Play / Pause</span>
-                </button>
-                <button onclick="openFlagModalForVideo()" class="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1">
-                  <i data-lucide="flag" class="w-3.5 h-3.5"></i> <span>Flag Current Timestamp (03:30)</span>
-                </button>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -290,8 +271,8 @@
         <!-- Rendered dynamically -->
       </div>
 
-      <!-- Quick Flag Creation Box in Sidebar -->
-      <div class="p-3 bg-slate-50 border-t border-slate-200">
+      <!-- Quick Flag Creation Box in Sidebar (Students only) -->
+      <div class="student-only p-3 bg-slate-50 border-t border-slate-200">
         <button onclick="openFlagModalAt(50, 50)" class="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition">
           <i data-lucide="plus-circle" class="w-4 h-4"></i>
           <span>Flag a Confusion on this Slide</span>
@@ -363,51 +344,80 @@
   </div>
 
   <!-- INLINE AI COPILOT MODAL / EXPANDED CARD -->
-  <div id="aiModal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden flex flex-col max-h-[85vh] animate-in fade-in duration-200">
+  <div id="aiModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-3xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden flex flex-col max-h-[88vh] animate-in zoom-in-95 duration-150">
       
       <!-- Modal Header -->
-      <div class="p-4 bg-gradient-to-r from-indigo-600 to-violet-600 text-white flex items-center justify-between">
+      <div class="p-4 bg-gradient-to-r from-indigo-600 via-indigo-700 to-violet-700 text-white flex items-center justify-between shadow-sm">
         <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center">
+          <div class="w-9 h-9 rounded-xl bg-white/20 backdrop-blur flex items-center justify-center">
             <i data-lucide="sparkles" class="w-4 h-4 text-amber-300"></i>
           </div>
           <div>
             <h3 class="text-sm font-bold tracking-tight" id="aiModalTitle">AI In-Context Copilot</h3>
-            <p class="text-[10px] text-indigo-100">Zero tab switching • Direct assistance on lecture material</p>
+            <p class="text-[11px] text-indigo-100 font-medium">CSD233 · Real-Time Lecture Intelligence</p>
           </div>
         </div>
-        <button onclick="closeAIModal()" class="p-1 rounded-lg hover:bg-white/10 text-white/80 hover:text-white">
+        <button onclick="closeAIModal()" class="p-1.5 rounded-xl hover:bg-white/15 text-white/80 hover:text-white transition">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
 
-      <!-- Selected Context Quote -->
-      <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 text-xs">
-        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Selected Material Concept:</p>
-        <p id="aiModalSelectedText" class="text-slate-800 font-medium italic border-l-2 border-indigo-500 pl-2.5 py-0.5 line-clamp-2"></p>
+      <!-- Active Context Quote Box -->
+      <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 flex items-start justify-between gap-3">
+        <div class="flex-1">
+          <div class="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 mb-1">
+            <i data-lucide="bookmark" class="w-3 h-3"></i>
+            <span>Active Slide / Selected Context:</span>
+          </div>
+          <p id="aiModalSelectedText" class="text-xs text-slate-800 font-medium italic border-l-2 border-indigo-500 pl-2.5 py-0.5 line-clamp-3 leading-relaxed"></p>
+        </div>
+      </div>
+
+      <!-- Custom Question Input Box (Ask AI anything directly) -->
+      <div class="px-5 py-2.5 bg-white border-b border-slate-100 flex items-center gap-2">
+        <div class="flex-1 flex items-center gap-2 bg-slate-50 hover:bg-slate-100/80 px-3 py-2 rounded-xl border border-slate-200 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:bg-white focus-within:border-transparent transition">
+          <i data-lucide="help-circle" class="w-4 h-4 text-indigo-500 shrink-0"></i>
+          <input type="text" id="aiCustomQuestionInput" onkeydown="handleAIQuestionKeydown(event)" placeholder="Ask AI a specific question about this concept..." class="w-full text-xs bg-transparent focus:outline-none text-slate-800 placeholder-slate-400 font-medium">
+        </div>
+        <button onclick="submitAICustomQuestion()" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow-sm shadow-indigo-100">
+          <span>Ask</span>
+          <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+        </button>
       </div>
 
       <!-- Action Tabs -->
-      <div class="flex border-b border-slate-200 px-5 pt-2 text-xs font-semibold gap-4 bg-white">
-        <button id="aiTabExplain" onclick="fetchAIExplanation('explain')" class="pb-2.5 border-b-2 border-indigo-600 text-indigo-600">Explain</button>
-        <button id="aiTabSimplify" onclick="fetchAIExplanation('simplify')" class="pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800">Simplify (ELI5)</button>
-        <button id="aiTabExample" onclick="fetchAIExplanation('example')" class="pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800">Real Example</button>
-        <button id="aiTabQuiz" onclick="fetchAIExplanation('quiz')" class="pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800">Practice Quiz</button>
+      <div class="flex border-b border-slate-200 px-5 pt-2 text-xs font-semibold gap-4 bg-slate-50/50">
+        <button id="aiTabExplain" onclick="fetchAIExplanation('explain')" class="pb-2.5 border-b-2 border-indigo-600 text-indigo-600 font-bold flex items-center gap-1">
+          <i data-lucide="book-open" class="w-3.5 h-3.5"></i>
+          <span>Explain</span>
+        </button>
+        <button id="aiTabSimplify" onclick="fetchAIExplanation('simplify')" class="pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1">
+          <i data-lucide="smile" class="w-3.5 h-3.5"></i>
+          <span>Simplify (ELI5)</span>
+        </button>
+        <button id="aiTabExample" onclick="fetchAIExplanation('example')" class="pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1">
+          <i data-lucide="lightbulb" class="w-3.5 h-3.5"></i>
+          <span>Case Example</span>
+        </button>
+        <button id="aiTabQuiz" onclick="fetchAIExplanation('quiz')" class="pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1">
+          <i data-lucide="check-square" class="w-3.5 h-3.5"></i>
+          <span>Practice Quiz</span>
+        </button>
       </div>
 
       <!-- AI Content Body -->
-      <div id="aiModalContent" class="p-5 flex-1 overflow-y-auto text-slate-700 text-sm leading-relaxed space-y-3 prose max-w-none">
-        <div class="flex items-center justify-center py-10 text-slate-400 gap-2">
-          <div class="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
-          <span>Synthesizing explanation...</span>
+      <div id="aiModalContent" class="p-6 flex-1 overflow-y-auto text-slate-700 text-xs leading-relaxed space-y-3 prose max-w-none">
+        <div class="flex flex-col items-center justify-center py-12 text-slate-400 gap-2">
+          <div class="w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+          <span class="text-xs font-medium">Synthesizing explanation...</span>
         </div>
       </div>
 
       <!-- Modal Footer -->
-      <div class="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs">
-        <span id="aiKeyTakeaway" class="text-[11px] text-slate-500 font-medium"></span>
-        <button onclick="shareAIToFlagDiscussion()" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold flex items-center gap-1 transition">
+      <div class="p-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs">
+        <span id="aiKeyTakeaway" class="text-[11px] text-slate-600 font-semibold truncate mr-2"></span>
+        <button onclick="shareAIToFlagDiscussion()" class="px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold flex items-center gap-1.5 transition shrink-0 border border-indigo-100">
           <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
           <span>Save to Slide Flag</span>
         </button>
@@ -457,7 +467,16 @@
         </div>
 
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">Your Question / Note for Class & Teacher</label>
+          <!-- Highlighted Snippet Preview -->
+        <div id="flagSnippetPreviewContainer" class="hidden p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs mb-3">
+          <div class="flex items-center gap-1.5 text-amber-800 font-bold text-[10px] uppercase mb-0.5">
+            <i data-lucide="highlighter" class="w-3.5 h-3.5 text-amber-600"></i>
+            <span>Selected Slide Snippet:</span>
+          </div>
+          <p id="flagSnippetPreviewText" class="text-amber-950 italic text-[11px] line-clamp-2"></p>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">Your Question / Note for Class & Teacher</label>
           <textarea id="flagNoteInput" rows="3" required placeholder="Explain what part is confusing so the teacher can address it in class..." class="w-full text-xs p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
         </div>
 
@@ -586,6 +605,177 @@
         <button onclick="closeHeatmapModal()" class="px-4 py-2 bg-slate-800 text-white rounded-xl font-bold">Done</button>
       </div>
 
+    </div>
+  </div>
+
+  <!-- CREATE SUBJECT / COURSE MODAL -->
+  <div id="createSubjectModal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden p-6 animate-in zoom-in-95 duration-150">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+            <i data-lucide="book-open" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-800">Create New Subject</h3>
+            <p class="text-[11px] text-slate-500">Add a course to upload its own documents & slides</p>
+          </div>
+        </div>
+        <button onclick="closeCreateSubjectModal()" class="p-1 text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <form onsubmit="handleCreateSubject(event)" class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Subject Code</label>
+          <input type="text" id="subjectCodeInput" required placeholder="e.g. CS501 or MATH201" class="w-full text-xs p-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none uppercase font-mono font-bold">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Subject Title</label>
+          <input type="text" id="subjectTitleInput" required placeholder="e.g. Artificial Intelligence & Expert Systems" class="w-full text-xs p-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none font-medium">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Description (Optional)</label>
+          <input type="text" id="subjectDescInput" placeholder="Brief course focus..." class="w-full text-xs p-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeCreateSubjectModal()" class="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+          <button type="submit" class="px-4 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-sm transition">Create Subject</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- INSTANT NO-PASSWORD LOGIN PAGE / OVERLAY (Enforced on arrival!) -->
+  <div id="loginModal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center p-4">
+    <div class="relative bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-100 overflow-hidden p-8 animate-in zoom-in-95 duration-200">
+      
+      <!-- Optional close button (only shown when already logged in and opening modal to switch) -->
+      <button id="loginModalCloseBtn" onclick="closeLoginModal()" class="hidden absolute top-5 right-5 text-slate-400 hover:text-slate-600 p-1.5 rounded-xl hover:bg-slate-100 transition">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+
+      <div class="text-center mb-6">
+        <div class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-600 flex items-center justify-center text-white mx-auto mb-3 shadow-lg shadow-indigo-200">
+          <i data-lucide="layers" class="w-7 h-7"></i>
+        </div>
+        <h2 class="text-2xl font-black text-slate-900 tracking-tight">LMS 2.0</h2>
+        <p class="text-xs text-slate-500 mt-1">In-Context Interactive AI & Collaborative Social Learning</p>
+        <span class="inline-block mt-2 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-indigo-50 text-indigo-700 border border-indigo-150">
+          CSD233 · Design Thinking & Innovation
+        </span>
+      </div>
+
+      <!-- Passwordless Login / Register Form -->
+      <form onsubmit="handleCustomLogin(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Your Name</label>
+          <div class="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2.5 bg-slate-50 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:bg-white transition">
+            <i data-lucide="user" class="w-4 h-4 text-slate-400"></i>
+            <input type="text" id="customLoginName" placeholder="e.g. Suman Saha or Prof. Kamaljeet" class="bg-transparent text-xs text-slate-800 focus:outline-none w-full font-medium">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">User ID / Username / Reg. No. <span class="text-rose-500">*</span></label>
+          <div class="flex items-center gap-1.5 border border-slate-200 rounded-xl px-3 py-2.5 bg-slate-50 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:bg-white transition">
+            <span class="text-xs font-bold text-indigo-600">@</span>
+            <input type="text" id="customLoginId" required placeholder="e.g. 12524973 or prof_kamaljeet" class="bg-transparent text-xs text-slate-800 focus:outline-none w-full font-medium">
+          </div>
+          <span class="text-[10px] text-slate-400 mt-1 block">New IDs auto-register; returning IDs resume your account. No password needed!</span>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">Select Role</label>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="flex items-center gap-2.5 p-3 border-2 border-slate-200 rounded-xl cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/40 transition">
+              <input type="radio" name="customRole" value="student" checked class="text-indigo-600 focus:ring-indigo-500">
+              <div>
+                <span class="text-xs font-bold text-slate-800 block">Student</span>
+                <span class="text-[9px] text-slate-500 block">Study & pin doubts</span>
+              </div>
+            </label>
+            <label class="flex items-center gap-2.5 p-3 border-2 border-slate-200 rounded-xl cursor-pointer hover:border-amber-400 hover:bg-amber-50/40 transition">
+              <input type="radio" name="customRole" value="teacher" class="text-indigo-600 focus:ring-indigo-500">
+              <div>
+                <span class="text-xs font-bold text-amber-950 block">Teacher</span>
+                <span class="text-[9px] text-amber-700 block">Heatmap & answers</span>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="pt-2">
+          <button type="submit" class="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-100 transition flex items-center justify-center gap-2">
+            <span>Enter LMS 2.0</span>
+            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- UPLOAD OWN DOCUMENT MODAL (PDF / Text / Notes / Slides) -->
+  <div id="docUploadModal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden p-6 animate-in zoom-in-95 duration-150">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <i data-lucide="file-up" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-800">Upload Your Own Document</h3>
+            <p class="text-[11px] text-slate-500">Add course slides, lecture PDF text, or reading notes</p>
+          </div>
+        </div>
+        <button onclick="closeDocUploadModal()" class="p-1 text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <form onsubmit="handleDocumentUpload(event)" class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Select Course</label>
+          <select id="docUploadCourseSelect" class="w-full text-xs p-2.5 border border-slate-200 rounded-xl bg-slate-50 text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <!-- Populated dynamically -->
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Document Title</label>
+          <input type="text" id="docUploadTitle" required placeholder="e.g. CA2 Research Case Study or Lecture 5 Notes" class="w-full text-xs p-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none font-medium">
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Document Type</label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex items-center gap-2 p-2 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50">
+              <input type="radio" name="docType" value="slides" checked class="text-emerald-600 focus:ring-emerald-500">
+              <span class="text-xs font-bold text-slate-700">Slide Deck (Paginated)</span>
+            </label>
+            <label class="flex items-center gap-2 p-2 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50">
+              <input type="radio" name="docType" value="notes" class="text-emerald-600 focus:ring-emerald-500">
+              <span class="text-xs font-bold text-slate-700">Study Notes / Doc</span>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-slate-700">Document Content</label>
+            <span class="text-[10px] text-slate-400">Paste text / markdown or drag a file below</span>
+          </div>
+          <textarea id="docUploadContent" rows="6" required placeholder="Paste text here... Tip: Separate multiple slides with '---' or paste your whole lecture note text!" class="w-full text-xs p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none font-sans leading-relaxed"></textarea>
+        </div>
+
+        <!-- Optional Local Text/PDF File Chooser -->
+        <div class="flex items-center gap-2 p-2.5 bg-slate-50 border border-dashed border-slate-300 rounded-xl">
+          <i data-lucide="paperclip" class="w-4 h-4 text-slate-400 shrink-0"></i>
+          <input type="file" id="localFilePicker" accept=".txt,.md,.pdf" onchange="readLocalFile(event)" class="text-xs text-slate-600 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer">
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeDocUploadModal()" class="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+          <button type="submit" class="px-4 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-sm transition">Upload & Open Document</button>
+        </div>
+      </form>
     </div>
   </div>
 

@@ -62,8 +62,65 @@ function initWebSocket() {
 // --- User Management & Role Switching ---
 async function loadCurrentUser() {
   const res = await fetch("/api/users/current");
-  state.currentUser = await res.json();
-  renderUserHeader();
+  const data = await res.json();
+  if (data && data.authenticated) {
+    state.currentUser = data;
+    hideLoginOverlay();
+    renderUserHeader();
+    applyRoleBasedPrivileges();
+  } else {
+    state.currentUser = null;
+    showLoginOverlay();
+  }
+}
+
+function showLoginOverlay() {
+  const modal = document.getElementById("loginModal");
+  if (modal) {
+    modal.classList.remove("hidden");
+    const closeBtn = document.getElementById("loginModalCloseBtn");
+    if (closeBtn) closeBtn.classList.add("hidden"); // Enforce login first!
+  }
+}
+
+function hideLoginOverlay() {
+  const modal = document.getElementById("loginModal");
+  if (modal) modal.classList.add("hidden");
+}
+
+function applyRoleBasedPrivileges() {
+  if (!state.currentUser) return;
+  const isTeacher = state.currentUser.role === "teacher";
+
+  // Elements strictly for Teachers
+  const teacherOnlyElements = document.querySelectorAll(".teacher-only");
+  teacherOnlyElements.forEach(el => {
+    if (isTeacher) el.classList.remove("hidden");
+    else el.classList.add("hidden");
+  });
+
+  // Elements strictly for Students
+  const studentOnlyElements = document.querySelectorAll(".student-only");
+  studentOnlyElements.forEach(el => {
+    if (!isTeacher) el.classList.remove("hidden");
+    else el.classList.add("hidden");
+  });
+
+  // Dynamic Dashboard Tag
+  const dashBadge = document.getElementById("dashboardModeBadge");
+  if (dashBadge) {
+    dashBadge.textContent = isTeacher ? "FACULTY DASHBOARD" : "STUDENT WORKSPACE";
+    dashBadge.className = isTeacher 
+      ? "text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500 text-white"
+      : "text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white";
+  }
+}
+
+async function logout() {
+  await fetch("/api/users/logout", { method: "POST" });
+  state.currentUser = null;
+  if (state.socket) state.socket.close();
+  showLoginOverlay();
 }
 
 async function loadAllUsers() {
@@ -83,19 +140,214 @@ async function switchUserRole(userId) {
 
 function renderUserHeader() {
   const u = state.currentUser;
-  document.getElementById("currentAvatar").src = u.avatar;
-  document.getElementById("currentName").textContent = u.name;
-  document.getElementById("currentHandle").textContent = `${u.handle} (${u.role})`;
+  if (!u) return;
+  const avatarEl = document.getElementById("currentAvatar");
+  if (avatarEl) avatarEl.src = u.avatar;
+  const nameEl = document.getElementById("currentName");
+  if (nameEl) nameEl.textContent = u.name;
+  const handleEl = document.getElementById("currentHandle");
+  if (handleEl) handleEl.textContent = u.handle;
+  const badgeEl = document.getElementById("currentRoleBadge");
+  if (badgeEl) {
+    badgeEl.textContent = u.role.toUpperCase();
+    badgeEl.className = u.role === "teacher" 
+      ? "text-[9px] px-1.5 py-0.2 rounded font-bold uppercase bg-amber-100 text-amber-800 border border-amber-200"
+      : "text-[9px] px-1.5 py-0.2 rounded font-bold uppercase bg-indigo-50 text-indigo-700 border border-indigo-100";
+  }
 
-  const studentBtn = document.getElementById("switchStudentBtn");
-  const teacherBtn = document.getElementById("switchTeacherBtn");
+  // Update dynamic login button text
+  const loginBtnText = document.getElementById("activeLoginBtnText");
+  if (loginBtnText) {
+    loginBtnText.textContent = `${u.name.split(' ')[0]} (${u.role === 'teacher' ? 'Faculty' : 'Student'})`;
+  }
+}
 
-  if (u.role === "student") {
-    studentBtn.className = "px-2.5 py-1 rounded-lg bg-white text-indigo-700 shadow-xs font-bold";
-    teacherBtn.className = "px-2.5 py-1 rounded-lg text-slate-500 hover:text-slate-800 font-medium";
-  } else {
-    teacherBtn.className = "px-2.5 py-1 rounded-lg bg-white text-indigo-700 shadow-xs font-bold";
-    studentBtn.className = "px-2.5 py-1 rounded-lg text-slate-500 hover:text-slate-800 font-medium";
+// Custom ID Login & Registration Modal handlers
+function openLoginModal() {
+  const modal = document.getElementById("loginModal");
+  if (modal) {
+    modal.classList.remove("hidden");
+    const closeBtn = document.getElementById("loginModalCloseBtn");
+    if (closeBtn) {
+      if (state.currentUser) closeBtn.classList.remove("hidden");
+      else closeBtn.classList.add("hidden");
+    }
+    if (typeof lucide !== "undefined") lucide.createIcons();
+  }
+}
+
+function closeLoginModal() {
+  const modal = document.getElementById("loginModal");
+  if (modal) modal.classList.add("hidden");
+}
+
+async function handleCustomLogin(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  
+  const idEl = document.getElementById("customLoginId");
+  const nameEl = document.getElementById("customLoginName");
+  
+  if (!idEl) return;
+  const handleOrId = idEl.value.trim();
+  const name = nameEl ? nameEl.value.trim() : "";
+  
+  const roleRadios = document.getElementsByName("customRole");
+  let role = "student";
+  for (const r of roleRadios) {
+    if (r.checked) {
+      role = r.value;
+      break;
+    }
+  }
+
+  if (!handleOrId) {
+    showToast("Please enter an ID or Username", "error");
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/users/login_or_register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ handle_or_id: handleOrId, name: name, role: role })
+    });
+    const data = await res.json();
+    if (res.ok && data.user) {
+      closeLoginModal();
+      await loadCurrentUser();
+      if (state.socket) state.socket.close();
+      initWebSocket();
+      await loadAllUsers();
+      if (state.currentMaterial) {
+        await loadMaterialDetail(state.currentMaterial.id);
+      }
+      loadDMConversations();
+      showToast(`Welcome ${data.user.name}! Logged in as ${data.user.role.toUpperCase()}.`, "success");
+    } else {
+      showToast(data.detail || "Login failed", "error");
+    }
+  } catch (err) {
+    console.error("Login error:", err);
+    showToast("Error connecting to server", "error");
+  }
+}
+
+// Document Upload Modal Handlers
+function openDocUploadModal() {
+  const modal = document.getElementById("docUploadModal");
+  modal.classList.remove("hidden");
+  const courseSel = document.getElementById("docUploadCourseSelect");
+  courseSel.innerHTML = "";
+  if (state.courses) {
+    state.courses.forEach(c => {
+      const opt = document.createElement("option");
+      opt.value = c.id;
+      opt.textContent = `${c.code}: ${c.title}`;
+      if (state.currentCourse && state.currentCourse.id === c.id) {
+        opt.selected = true;
+      }
+      courseSel.appendChild(opt);
+    });
+  }
+}
+
+function closeDocUploadModal() {
+  document.getElementById("docUploadModal").classList.add("hidden");
+}
+
+function readLocalFile(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const titleInput = document.getElementById("docUploadTitle");
+  if (!titleInput.value) {
+    titleInput.value = file.name.replace(/\.[^/.]+$/, "");
+  }
+  const reader = new FileReader();
+  reader.onload = function(event) {
+    document.getElementById("docUploadContent").value = event.target.result;
+    showToast(`Loaded ${file.name} into document editor!`, "success");
+  };
+  reader.readAsText(file);
+}
+
+async function handleDocumentUpload(e) {
+  e.preventDefault();
+  const courseId = document.getElementById("docUploadCourseSelect").value;
+  const title = document.getElementById("docUploadTitle").value.trim();
+  const docContent = document.getElementById("docUploadContent").value.trim();
+  const typeRadios = document.getElementsByName("docType");
+  let type = "slides";
+  for (const r of typeRadios) {
+    if (r.checked) {
+      type = r.value;
+      break;
+    }
+  }
+
+  if (!title || !docContent) {
+    showToast("Please provide both title and document content", "error");
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/materials/upload_document", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        course_id: courseId,
+        title: title,
+        type: type,
+        document_text: docContent
+      })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      closeDocUploadModal();
+      showToast(`Document uploaded successfully (${data.slides_count} pages created)!`, "success");
+      // Reload course materials and select new document
+      await selectCourse(courseId);
+      await loadMaterialDetail(data.material_id);
+    } else {
+      showToast(data.detail || "Upload failed", "error");
+    }
+  } catch (err) {
+    showToast("Error uploading document", "error");
+  }
+}
+
+function openCreateSubjectModal() {
+  document.getElementById("createSubjectModal").classList.remove("hidden");
+}
+
+function closeCreateSubjectModal() {
+  document.getElementById("createSubjectModal").classList.add("hidden");
+}
+
+async function handleCreateSubject(e) {
+  e.preventDefault();
+  const code = document.getElementById("subjectCodeInput").value.trim();
+  const title = document.getElementById("subjectTitleInput").value.trim();
+  const desc = document.getElementById("subjectDescInput").value.trim();
+
+  if (!code || !title) return;
+
+  try {
+    const res = await fetch("/api/courses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: code, title: title, description: desc })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      closeCreateSubjectModal();
+      showToast(`Subject ${data.code} created successfully!`, "success");
+      await loadCourses();
+      await selectCourse(data.course_id);
+    } else {
+      showToast(data.detail || "Failed to create subject", "error");
+    }
+  } catch (err) {
+    showToast("Error creating subject", "error");
   }
 }
 
@@ -209,23 +461,88 @@ async function loadMaterialDetail(materialId) {
   updateHeaderHeatmapCount();
 }
 
-// --- Viewer Stage Controller (Slides vs Video) ---
+// --- Viewer Stage Controller (Slides & Reading Docs) ---
 function renderViewerStage() {
   const slideCard = document.getElementById("slideCanvasCard");
-  const videoCard = document.getElementById("videoContainerCard");
   const slideControls = document.getElementById("slideControls");
 
-  if (state.currentMaterial.type === "slides" || state.currentMaterial.type === "notes") {
-    slideCard.classList.remove("hidden");
-    videoCard.classList.add("hidden");
-    slideControls.classList.remove("hidden");
-    renderCurrentSlide();
-  } else if (state.currentMaterial.type === "video") {
-    slideCard.classList.add("hidden");
-    videoCard.classList.remove("hidden");
-    slideControls.classList.add("hidden");
-    renderVideoStage();
+  if (slideCard) slideCard.classList.remove("hidden");
+  if (slideControls) slideControls.classList.remove("hidden");
+  renderCurrentSlide();
+}
+
+function renderVideoStage() {
+  const content = state.currentMaterial.content;
+  const titleDisplay = document.getElementById("videoTitleDisplay");
+  if (titleDisplay && state.currentMaterial) {
+    titleDisplay.textContent = state.currentMaterial.title;
   }
+  // Render timeline flag markers on video scrub bar
+  renderVideoTimelineMarkers();
+  renderFlags();
+}
+
+let isVideoPlaying = false;
+let videoCurrentSec = 210; // 03:30
+const videoTotalSec = 360; // 06:00
+
+function toggleVideoPlay() {
+  isVideoPlaying = !isVideoPlaying;
+  showToast(isVideoPlaying ? "▶ Playing lecture recording..." : "⏸ Video paused", "info");
+}
+
+function seekVideo(e) {
+  const bar = e.currentTarget;
+  const rect = bar.getBoundingClientRect();
+  const clickX = e.clientX - rect.left;
+  const fraction = Math.max(0, Math.min(1, clickX / rect.width));
+  videoCurrentSec = Math.round(fraction * videoTotalSec);
+  updateVideoProgressUI();
+}
+
+function updateVideoProgressUI() {
+  const mins = Math.floor(videoCurrentSec / 60);
+  const secs = videoCurrentSec % 60;
+  const timeStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const timeEl = document.getElementById("videoCurrentTime");
+  if (timeEl) timeEl.textContent = timeStr;
+  const progBar = document.getElementById("videoProgressBar");
+  if (progBar) progBar.style.width = `${(videoCurrentSec / videoTotalSec) * 100}%`;
+}
+
+function openFlagModalForVideo() {
+  const mins = Math.floor(videoCurrentSec / 60);
+  const secs = videoCurrentSec % 60;
+  const timestampStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  state.pendingFlagCoords = { x: 50, y: 50 };
+  state.pendingFlagTimestamp = videoCurrentSec;
+  document.getElementById("flagModal").classList.remove("hidden");
+  document.getElementById("flagLocationText").textContent = `Video Timestamp • ${timestampStr}`;
+  const noteInput = document.getElementById("flagNoteInput");
+  if (noteInput) noteInput.value = "";
+}
+
+function renderVideoTimelineMarkers() {
+  const container = document.getElementById("videoTimelineMarkers");
+  if (!container || !state.flags) return;
+  container.innerHTML = "";
+  state.flags.forEach(f => {
+    if (f.material_id === state.currentMaterial.id) {
+      const sec = parseInt(f.page_or_timestamp) || 0;
+      const pct = Math.min(100, Math.max(0, (sec / videoTotalSec) * 100));
+      const dot = document.createElement("div");
+      dot.className = "absolute top-0 bottom-0 w-1.5 bg-rose-400 rounded-full cursor-pointer hover:bg-rose-300";
+      dot.style.left = `${pct}%`;
+      dot.title = `${f.title} (${sec}s)`;
+      dot.onclick = (e) => {
+        e.stopPropagation();
+        videoCurrentSec = sec;
+        updateVideoProgressUI();
+        scrollToFlagInSidebar(f.id);
+      };
+      container.appendChild(dot);
+    }
+  });
 }
 
 function renderCurrentSlide() {
@@ -238,10 +555,29 @@ function renderCurrentSlide() {
   document.getElementById("slideBadgeNumber").textContent = `SLIDE ${String(slideNum).padStart(2, '0')}`;
   document.getElementById("slideIndicator").textContent = `${slideNum} / ${content.length}`;
   document.getElementById("slideHeadline").textContent = slide.title;
+  const courseSub = document.getElementById("courseLectureSubtitle");
+  if (courseSub && state.currentCourse) {
+    courseSub.textContent = `${state.currentCourse.code} · ${state.currentCourse.title}`;
+  }
 
   const bodyEl = document.getElementById("slideBody");
   // Render content with simple paragraphs and math formatting
-  const paragraphs = slide.content.split('\n\n').map(p => `<p class="leading-relaxed">${p.replace(/\n/g, '<br>')}</p>`).join('');
+  let rawContent = slide.content;
+
+  // Highlight any text flagged on this slide
+  const currentSlideNum = state.currentSlideIndex + 1;
+  if (state.currentMaterial && state.currentMaterial.flags) {
+    state.currentMaterial.flags.forEach(f => {
+      if (f.page_or_timestamp === currentSlideNum && f.selected_snippet && f.selected_snippet.trim().length > 3) {
+        const snippet = f.selected_snippet.trim();
+        if (rawContent.includes(snippet)) {
+          rawContent = rawContent.split(snippet).join(`<mark class="bg-amber-200/80 text-amber-950 px-1 py-0.5 rounded cursor-pointer border-b-2 border-amber-400 hover:bg-amber-300 transition" onclick="scrollToFlagInSidebar('${f.id}')" title="Flagged: ${f.note}">${snippet}</mark>`);
+        }
+      }
+    });
+  }
+
+  const paragraphs = rawContent.split('\n\n').map(p => `<p class="leading-relaxed">${p.replace(/\n/g, '<br>')}</p>`).join('');
   bodyEl.innerHTML = paragraphs;
 
   // Re-run KaTeX auto-render on slide text
@@ -346,54 +682,116 @@ function initTextSelectionListener() {
   const menu = document.getElementById("selectionMenu");
 
   document.addEventListener("mouseup", (e) => {
+    if (menu && menu.contains(e.target)) return;
+
     setTimeout(() => {
       const sel = window.getSelection();
       const text = sel ? sel.toString().trim() : "";
       
       const viewer = document.getElementById("viewerContainer");
-      if (text.length > 3 && viewer.contains(sel.anchorNode)) {
+      const isInsideViewer = viewer && (viewer.contains(sel.anchorNode) || viewer.contains(sel.focusNode));
+
+      if (text.length >= 2 && isInsideViewer) {
         state.selectedTextForAI = text;
         const oRange = sel.getRangeAt(0);
         const oRect = oRange.getBoundingClientRect();
 
-        menu.style.left = `${oRect.left + (oRect.width / 2)}px`;
-        menu.style.top = `${oRect.top + window.scrollY - 10}px`;
+        // Position fixed floating menu directly above user selection
+        const leftPos = Math.max(120, Math.min(window.innerWidth - 120, oRect.left + (oRect.width / 2)));
+        const topPos = Math.max(65, oRect.top - 8);
+
+        menu.style.left = `${leftPos}px`;
+        menu.style.top = `${topPos}px`;
         menu.classList.remove("hidden");
-        lucide.createIcons();
+        if (typeof lucide !== "undefined") lucide.createIcons();
       } else {
-        if (!menu.contains(e.target)) {
+        if (menu && !menu.contains(e.target)) {
           menu.classList.add("hidden");
         }
       }
-    }, 50);
+    }, 60);
   });
 }
 
 // --- Inline AI Assistant Actions ---
 function triggerAIFromSelection(promptType) {
-  document.getElementById("selectionMenu").classList.add("hidden");
+  const selMenu = document.getElementById("selectionMenu");
+  if (selMenu) selMenu.classList.add("hidden");
   openAIModal(state.selectedTextForAI, promptType);
 }
 
 function openAIModal(selectedText, promptType = "explain") {
-  document.getElementById("aiModal").classList.remove("hidden");
-  document.getElementById("aiModalSelectedText").textContent = `"${selectedText}"`;
+  const selMenu = document.getElementById("selectionMenu");
+  if (selMenu) selMenu.classList.add("hidden");
+
+  // If no text provided, grab current slide's topic & summary
+  if (!selectedText || selectedText.trim().length === 0) {
+    if (state.currentMaterial && state.currentMaterial.content && state.currentMaterial.content[state.currentSlideIndex]) {
+      const curSlide = state.currentMaterial.content[state.currentSlideIndex];
+      selectedText = `${curSlide.title} — ${curSlide.content.replace(/[\n\r]+/g, ' ').slice(0, 140)}...`;
+    } else {
+      selectedText = "CSD233 · Unit 1: Design Thinking + AI";
+    }
+  }
+
+  state.selectedTextForAI = selectedText.trim();
+  const modal = document.getElementById("aiModal");
+  if (modal) modal.classList.remove("hidden");
+  
+  const textDisplay = document.getElementById("aiModalSelectedText");
+  if (textDisplay) textDisplay.textContent = `"${state.selectedTextForAI}"`;
+
+  const questionInput = document.getElementById("aiCustomQuestionInput");
+  if (questionInput) questionInput.value = "";
+
   fetchAIExplanation(promptType);
 }
 
-function closeAIModal() {
-  document.getElementById("aiModal").classList.add("hidden");
+function openAIModalForCurrentSlide() {
+  let contextText = "";
+  if (state.currentMaterial && state.currentMaterial.content && state.currentMaterial.content[state.currentSlideIndex]) {
+    const curSlide = state.currentMaterial.content[state.currentSlideIndex];
+    contextText = `${curSlide.title}: ${curSlide.content.replace(/[\n\r]+/g, ' ').slice(0, 160)}...`;
+  } else {
+    contextText = "CSD233 · Unit 1: Design Thinking + AI";
+  }
+  openAIModal(contextText, "explain");
 }
 
-async function fetchAIExplanation(promptType) {
+function handleAIQuestionKeydown(e) {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    submitAICustomQuestion();
+  }
+}
+
+async function submitAICustomQuestion() {
+  const input = document.getElementById("aiCustomQuestionInput");
+  if (!input) return;
+  const question = input.value.trim();
+  if (!question) {
+    showToast("Please type a question for the AI assistant", "info");
+    return;
+  }
+  fetchAIExplanation("custom", question);
+}
+
+function closeAIModal() {
+  const modal = document.getElementById("aiModal");
+  if (modal) modal.classList.add("hidden");
+}
+
+async function fetchAIExplanation(promptType, customQuery = "") {
   // Update Tab Styling
   const tabs = ["explain", "simplify", "example", "quiz"];
   tabs.forEach(t => {
     const tabEl = document.getElementById(`aiTab${t.charAt(0).toUpperCase() + t.slice(1)}`);
-    if (t === promptType) {
-      tabEl.className = "pb-2.5 border-b-2 border-indigo-600 text-indigo-600 font-bold";
-    } else {
-      tabEl.className = "pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800";
+    if (tabEl) {
+      if (t === promptType && !customQuery) {
+        tabEl.className = "pb-2.5 border-b-2 border-indigo-600 text-indigo-600 font-bold flex items-center gap-1";
+      } else {
+        tabEl.className = "pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1";
+      }
     }
   });
 
@@ -401,7 +799,7 @@ async function fetchAIExplanation(promptType) {
   contentEl.innerHTML = `
     <div class="flex flex-col items-center justify-center py-12 text-slate-400 gap-2">
       <div class="w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
-      <span class="text-xs font-medium">Generating in-context ${promptType}...</span>
+      <span class="text-xs font-medium">${customQuery ? 'Synthesizing tailored answer...' : `Generating in-context ${promptType}...`}</span>
     </div>
   `;
 
@@ -413,7 +811,8 @@ async function fetchAIExplanation(promptType) {
         selected_text: state.selectedTextForAI,
         prompt_type: promptType,
         material_id: state.currentMaterial ? state.currentMaterial.id : null,
-        context_topic: state.currentCourse ? state.currentCourse.title : ""
+        context_topic: state.currentCourse ? state.currentCourse.title : "Design Thinking & Innovation",
+        custom_query: customQuery
       })
     });
     const data = await res.json();
@@ -422,7 +821,6 @@ async function fetchAIExplanation(promptType) {
     contentEl.innerHTML = marked.parse(result.content);
     document.getElementById("aiKeyTakeaway").textContent = `💡 ${result.key_takeaway || 'Inline AI assistance'}`;
 
-    // Render Math in AI modal
     if (window.renderMathInElement) {
       renderMathInElement(contentEl, {
         delimiters: [
@@ -432,6 +830,7 @@ async function fetchAIExplanation(promptType) {
         throwOnError: false
       });
     }
+    if (typeof lucide !== "undefined") lucide.createIcons();
   } catch (err) {
     contentEl.innerHTML = `<p class="text-xs text-rose-600">Failed to generate AI explanation. Please try again.</p>`;
   }
@@ -498,6 +897,14 @@ function renderFlagsSidebar() {
         }</span>
       </div>
 
+      <!-- Flagged Text Snippet Highlight in Sidebar -->
+      ${f.selected_snippet ? `
+        <div class="p-2 bg-amber-50/90 border border-amber-200/80 rounded-lg text-[11px] text-amber-950 flex items-start gap-1.5 font-medium">
+          <i data-lucide="highlighter" class="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5"></i>
+          <span class="italic line-clamp-2">"${f.selected_snippet}"</span>
+        </div>
+      ` : ''}
+
       <p class="text-xs text-slate-700 leading-relaxed font-medium">${f.note}</p>
 
       <!-- Voice Note Player (if attached) -->
@@ -536,7 +943,12 @@ function renderFlagsSidebar() {
             </button>
           ` : ''}
         </div>
-        ${f.is_anonymous ? '<span class="text-[9px] font-bold text-slate-400 flex items-center gap-0.5"><i data-lucide="shield" class="w-3 h-3 text-indigo-400"></i> Anon</span>' : ''}
+        <div class="flex items-center gap-1">
+          ${f.is_anonymous ? '<span class="text-[9px] font-bold text-slate-400 flex items-center gap-0.5"><i data-lucide="shield" class="w-3 h-3 text-indigo-400"></i> Anon</span>' : ''}
+          <button onclick="deleteFlag('${f.id}')" class="text-slate-400 hover:text-rose-600 p-1 rounded-md hover:bg-rose-50 transition" title="Delete / Remove this flag">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
       </div>
 
       <!-- Comments Thread -->
@@ -572,20 +984,33 @@ function scrollToFlagInSidebar(flagId) {
 }
 
 // --- Create Flag Modal Flow ---
-function openFlagModalAt(x, y, initialNote = "") {
+function openFlagModalAt(x, y, initialNote = "", selectedSnippet = null) {
   state.pendingFlagCoords = { x, y };
+  state.pendingFlagSnippet = selectedSnippet;
   document.getElementById("flagModal").classList.remove("hidden");
   document.getElementById("flagLocationText").textContent = `Slide ${state.currentSlideIndex + 1} • Position: ${Math.round(x)}%, ${Math.round(y)}%`;
+  
+  const snippetBox = document.getElementById("flagSnippetPreviewContainer");
+  const snippetText = document.getElementById("flagSnippetPreviewText");
+  if (selectedSnippet && snippetBox && snippetText) {
+    snippetBox.classList.remove("hidden");
+    snippetText.textContent = `"${selectedSnippet}"`;
+  } else if (snippetBox) {
+    snippetBox.classList.add("hidden");
+  }
+
   const noteInput = document.getElementById("flagNoteInput");
   noteInput.value = initialNote;
   clearVoiceRecording();
   document.getElementById("flagAnonymousToggle").checked = false;
   noteInput.focus();
+  if (typeof lucide !== "undefined") lucide.createIcons();
 }
 
 function openFlagModalFromSelection() {
   document.getElementById("selectionMenu").classList.add("hidden");
-  openFlagModalAt(50, 50, `Confused about: "${state.selectedTextForAI}"`);
+  const snippet = state.selectedTextForAI ? state.selectedTextForAI.trim() : null;
+  openFlagModalAt(50, 50, `Question regarding this section:`, snippet);
 }
 
 function closeFlagModal() {
@@ -664,6 +1089,27 @@ async function resolveFlagByStudent(flagId) {
   }
 }
 
+async function deleteFlag(flagId) {
+  if (!confirm("Are you sure you want to remove this flag?")) return;
+  try {
+    const res = await fetch(`/api/flags/${flagId}`, { method: "DELETE" });
+    if (res.ok) {
+      if (state.currentMaterial && state.currentMaterial.flags) {
+        state.currentMaterial.flags = state.currentMaterial.flags.filter(f => f.id !== flagId);
+        renderCurrentSlide();
+        renderCanvasPins();
+        renderFlagsSidebar();
+        updateHeaderHeatmapCount();
+      }
+      showToast("Flag removed successfully", "info");
+    } else {
+      showToast("Could not remove flag", "error");
+    }
+  } catch (err) {
+    showToast("Error deleting flag", "error");
+  }
+}
+
 async function submitNewFlag(e) {
   e.preventDefault();
   const form = e.target;
@@ -679,7 +1125,8 @@ async function submitNewFlag(e) {
     flag_type: flagType,
     note: note,
     is_anonymous: isAnonymous,
-    voice_note_url: state.recordedVoiceUrl
+    voice_note_url: state.recordedVoiceUrl,
+    selected_snippet: state.pendingFlagSnippet || null
   };
 
   const res = await fetch("/api/flags", {

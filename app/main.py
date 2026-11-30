@@ -64,7 +64,18 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 # Global in-memory active user for the current session (default is student @alex_cs)
-CURRENT_SESSION_USER_ID = "u_student_1"
+class UserLoginRegisterRequest(BaseModel):
+    handle_or_id: str
+    name: Optional[str] = None
+    role: str = "student" # 'student' or 'teacher'
+
+class DocumentFileUploadRequest(BaseModel):
+    course_id: str
+    title: str
+    type: str = "slides" # 'slides' or 'notes'
+    document_text: str # raw text, markdown, or extracted PDF text
+
+CURRENT_SESSION_USER_ID = None
 
 # ----------------- Models -----------------
 class FlagCreateRequest(BaseModel):
@@ -76,6 +87,7 @@ class FlagCreateRequest(BaseModel):
     note: str
     is_anonymous: int = 0
     voice_note_url: Optional[str] = None
+    selected_snippet: Optional[str] = None
 
 class MaterialUploadRequest(BaseModel):
     course_id: str
@@ -95,9 +107,10 @@ class DirectMessageRequest(BaseModel):
 
 class AIQueryRequest(BaseModel):
     selected_text: str
-    prompt_type: str # explain, simplify, example, quiz
+    prompt_type: str = "explain" # explain, simplify, example, quiz, custom
     material_id: Optional[str] = None
     context_topic: Optional[str] = ""
+    custom_query: Optional[str] = None
 
 # ----------------- API Endpoints -----------------
 
@@ -112,6 +125,141 @@ async def serve_index():
         with open(index_file, "r", encoding="utf-8") as f:
             return HTMLResponse(content=f.read())
     return HTMLResponse("<h1>LMS 2.0 Backend Running. UI template loading...</h1>")
+
+@app.post("/api/users/login_or_register")
+def login_or_register_user(req: UserLoginRegisterRequest):
+    global CURRENT_SESSION_USER_ID
+    raw_id = req.handle_or_id.strip()
+    if not raw_id:
+        raise HTTPException(status_code=400, detail="ID / Handle cannot be empty")
+        
+    handle = "@" + raw_id.lstrip("@").lower()
+    user_id = f"u_{raw_id.lstrip('@').lower()}"
+    
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, handle, name, role, avatar, bio, badges FROM users WHERE handle = ? OR id = ?", (handle, user_id))
+    user = cursor.fetchone()
+    
+    if user:
+        # Existing user logging in: update role/name if provided
+        new_role = req.role if req.role in ["student", "teacher"] else user["role"]
+        new_name = req.name.strip() if req.name and req.name.strip() else user["name"]
+        if new_role != user["role"] or new_name != user["name"]:
+            cursor.execute("UPDATE users SET role = ?, name = ? WHERE id = ?", (new_role, new_name, user["id"]))
+            conn.commit()
+            cursor.execute("SELECT id, handle, name, role, avatar, bio, badges FROM users WHERE id = ?", (user["id"],))
+            user = cursor.fetchone()
+            
+        CURRENT_SESSION_USER_ID = user["id"]
+        result = {
+            "id": user["id"],
+            "handle": user["handle"],
+            "name": user["name"],
+            "role": user["role"],
+            "avatar": user["avatar"],
+            "bio": user["bio"],
+            "badges": json.loads(user["badges"]) if user["badges"] else []
+        }
+        conn.close()
+        return {"status": "ok", "action": "logged_in", "user": result}
+    else:
+        # New user registering with their own ID without password
+        name = req.name.strip() if req.name and req.name.strip() else raw_id.lstrip("@").capitalize()
+        role = req.role if req.role in ["student", "teacher"] else "student"
+        avatar = f"https://api.dicebear.com/7.x/bottts/svg?seed={raw_id.lstrip('@')}"
+        bio = f"{'Faculty Member' if role == 'teacher' else 'Active Student'} | {handle}"
+        badges = json.dumps(["Verified User", "Course Contributor"])
+        
+        cursor.execute("""
+            INSERT INTO users (id, handle, name, role, avatar, bio, badges)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (user_id, handle, name, role, avatar, bio, badges))
+        
+        # Auto-enroll in existing courses
+        cursor.execute("SELECT id FROM courses")
+        all_courses = cursor.fetchall()
+        for c in all_courses:
+            cursor.execute("INSERT OR IGNORE INTO enrollments VALUES (?, ?)", (c["id"], user_id))
+            
+        conn.commit()
+        CURRENT_SESSION_USER_ID = user_id
+        conn.close()
+        return {
+            "status": "ok",
+            "action": "registered_and_logged_in",
+            "user": {
+                "id": user_id,
+                "handle": handle,
+                "name": name,
+                "role": role,
+                "avatar": avatar,
+                "bio": bio,
+                "badges": ["Verified User", "Course Contributor"]
+            }
+        }
+
+@app.post("/api/materials/upload_document")
+async def upload_document_file(req: DocumentFileUploadRequest):
+    global CURRENT_SESSION_USER_ID
+    conn = get_db()
+    cursor = conn.cursor()
+    
+    mat_id = f"m_{uuid.uuid4().hex[:8]}"
+    now = datetime.now().isoformat()
+    
+    # Parse uploaded document into pages/slides
+    raw_text = req.document_text.strip()
+    slides = []
+    
+    # Check if user used explicit page breaks '---' or double newlines
+    if "---" in raw_text:
+        sections = raw_text.split("---")
+    else:
+        # Auto chunk text into digestible slides of ~300-500 words
+        paragraphs = [p.strip() for p in raw_text.split("\n\n") if p.strip()]
+        sections = []
+        current_sec = []
+        current_len = 0
+        for p in paragraphs:
+            current_sec.append(p)
+            current_len += len(p)
+            if current_len >= 500:
+                sections.append("\n\n".join(current_sec))
+                current_sec = []
+                current_len = 0
+        if current_sec:
+            sections.append("\n\n".join(current_sec))
+            
+    if not sections:
+        sections = [raw_text if raw_text else "Document Content Overview"]
+        
+    for i, sec in enumerate(sections):
+        lines = [l.strip() for l in sec.strip().split("\n") if l.strip()]
+        title = lines[0].lstrip("# ").strip() if lines else f"Page {i+1}"
+        content = "\n".join(lines[1:]) if len(lines) > 1 else lines[0] if lines else "Document Notes"
+        slides.append({
+            "slide_num": i + 1,
+            "title": title[:80],
+            "content": content
+        })
+        
+    cursor.execute("""
+        INSERT INTO materials (id, course_id, title, type, slide_count_or_duration, content_json, created_at, uploader_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """, (mat_id, req.course_id, req.title, req.type, len(slides), json.dumps(slides), now, CURRENT_SESSION_USER_ID))
+    
+    conn.commit()
+    conn.close()
+    
+    await manager.broadcast({
+        "type": "MATERIAL_ADDED",
+        "material_id": mat_id,
+        "course_id": req.course_id,
+        "title": req.title
+    })
+    
+    return {"status": "ok", "material_id": mat_id, "slides_count": len(slides)}
 
 # --- Users & Authentication ---
 @app.get("/api/users")
@@ -137,14 +285,18 @@ def get_all_users():
 @app.get("/api/users/current")
 def get_current_user():
     global CURRENT_SESSION_USER_ID
+    if not CURRENT_SESSION_USER_ID:
+        return {"authenticated": False}
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("SELECT id, handle, name, role, avatar, bio, badges FROM users WHERE id = ?", (CURRENT_SESSION_USER_ID,))
     r = cursor.fetchone()
     conn.close()
     if not r:
-        raise HTTPException(status_code=404, detail="User not found")
+        CURRENT_SESSION_USER_ID = None
+        return {"authenticated": False}
     return {
+        "authenticated": True,
         "id": r["id"],
         "handle": r["handle"],
         "name": r["name"],
@@ -153,6 +305,12 @@ def get_current_user():
         "bio": r["bio"],
         "badges": json.loads(r["badges"]) if r["badges"] else []
     }
+
+@app.post("/api/users/logout")
+def logout_user():
+    global CURRENT_SESSION_USER_ID
+    CURRENT_SESSION_USER_ID = None
+    return {"status": "ok", "authenticated": False}
 
 @app.post("/api/users/switch/{user_id}")
 def switch_current_user(user_id: str):
@@ -167,6 +325,32 @@ def switch_current_user(user_id: str):
     CURRENT_SESSION_USER_ID = user_id
     return {"status": "ok", "switched_to": dict(user)}
 
+# --- Dynamic Course / Subject Creation ---
+class CourseCreateRequest(BaseModel):
+    code: str
+    title: str
+    description: Optional[str] = ""
+    semester: Optional[str] = "Fall 2026"
+    color: Optional[str] = "indigo"
+
+@app.post("/api/courses")
+def create_course(req: CourseCreateRequest):
+    global CURRENT_SESSION_USER_ID
+    conn = get_db()
+    cursor = conn.cursor()
+    course_id = f"c_{req.code.lower().replace(' ', '_')}_{uuid.uuid4().hex[:4]}"
+    
+    cursor.execute("""
+        INSERT INTO courses (id, code, title, description, instructor_id, semester, color)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (course_id, req.code.upper().strip(), req.title.strip(), req.description, CURRENT_SESSION_USER_ID, req.semester, req.color))
+    
+    # Auto-enroll current creator
+    cursor.execute("INSERT OR IGNORE INTO enrollments VALUES (?, ?)", (course_id, CURRENT_SESSION_USER_ID))
+    conn.commit()
+    conn.close()
+    return {"status": "ok", "course_id": course_id, "code": req.code.upper(), "title": req.title}
+
 # --- Courses & Content ---
 @app.get("/api/courses")
 def get_courses():
@@ -174,9 +358,11 @@ def get_courses():
     cursor = conn.cursor()
     cursor.execute("""
         SELECT c.id, c.code, c.title, c.description, c.instructor_id, c.semester, c.color,
-               u.name as instructor_name, u.handle as instructor_handle, u.avatar as instructor_avatar
+               COALESCE(u.name, 'Course Faculty') as instructor_name,
+               COALESCE(u.handle, '@faculty') as instructor_handle,
+               COALESCE(u.avatar, 'https://api.dicebear.com/7.x/bottts/svg?seed=faculty') as instructor_avatar
         FROM courses c
-        JOIN users u ON c.instructor_id = u.id
+        LEFT JOIN users u ON c.instructor_id = u.id
     """)
     courses = []
     for row in cursor.fetchall():
@@ -202,9 +388,13 @@ def get_course_detail(course_id: str):
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT c.*, u.name as instructor_name, u.handle as instructor_handle, u.avatar as instructor_avatar, u.bio as instructor_bio
+        SELECT c.*,
+               COALESCE(u.name, 'Course Faculty') as instructor_name,
+               COALESCE(u.handle, '@faculty') as instructor_handle,
+               COALESCE(u.avatar, 'https://api.dicebear.com/7.x/bottts/svg?seed=faculty') as instructor_avatar,
+               COALESCE(u.bio, 'Design Thinking Faculty') as instructor_bio
         FROM courses c
-        JOIN users u ON c.instructor_id = u.id
+        LEFT JOIN users u ON c.instructor_id = u.id
         WHERE c.id = ?
     """, (course_id,))
     c = cursor.fetchone()
@@ -317,9 +507,9 @@ async def create_flag(req: FlagCreateRequest):
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
-        INSERT INTO flags (id, material_id, user_id, page_or_timestamp, x_coord, y_coord, flag_type, note, status, is_anonymous, voice_note_url, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)
-    """, (flag_id, req.material_id, CURRENT_SESSION_USER_ID, req.page_or_timestamp, req.x_coord, req.y_coord, req.flag_type, req.note, req.is_anonymous, req.voice_note_url, now))
+        INSERT INTO flags (id, material_id, user_id, page_or_timestamp, x_coord, y_coord, flag_type, note, status, is_anonymous, voice_note_url, selected_snippet, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)
+    """, (flag_id, req.material_id, CURRENT_SESSION_USER_ID, req.page_or_timestamp, req.x_coord, req.y_coord, req.flag_type, req.note, req.is_anonymous, req.voice_note_url, req.selected_snippet, now))
     conn.commit()
 
     # Retrieve user info for real-time broadcast
@@ -346,6 +536,7 @@ async def create_flag(req: FlagCreateRequest):
             "status": "open",
             "is_anonymous": req.is_anonymous,
             "voice_note_url": req.voice_note_url,
+            "selected_snippet": req.selected_snippet,
             "created_at": now,
             "comments": []
         }
@@ -367,6 +558,21 @@ async def resolve_flag_by_student(flag_id: str):
         "status": "resolved_by_student"
     })
     return {"status": "ok", "flag_id": flag_id, "new_status": "resolved_by_student"}
+
+@app.delete("/api/flags/{flag_id}")
+async def delete_flag(flag_id: str):
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM flag_comments WHERE flag_id = ?", (flag_id,))
+    cursor.execute("DELETE FROM flags WHERE id = ?", (flag_id,))
+    conn.commit()
+    conn.close()
+
+    await manager.broadcast({
+        "type": "FLAG_DELETED",
+        "flag_id": flag_id
+    })
+    return {"status": "ok", "deleted_flag_id": flag_id}
 
 @app.post("/api/materials/upload")
 async def upload_material(req: MaterialUploadRequest):
@@ -625,17 +831,18 @@ async def send_dm(req: DirectMessageRequest):
 @app.post("/api/ai/query")
 async def handle_ai_query(req: AIQueryRequest):
     global CURRENT_SESSION_USER_ID
-    ai_response = await query_ai(req.selected_text, req.prompt_type, req.context_topic or "")
+    ai_response = await query_ai(req.selected_text, req.prompt_type, req.context_topic or "", req.custom_query or "")
     
     # Store AI interaction history in DB
     interaction_id = f"ai_{uuid.uuid4().hex[:8]}"
     now = datetime.now().isoformat()
+    active_uid = CURRENT_SESSION_USER_ID or "u_anonymous"
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("""
         INSERT INTO ai_interactions (id, user_id, material_id, selected_text, prompt_type, response_text, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, (interaction_id, CURRENT_SESSION_USER_ID, req.material_id, req.selected_text, req.prompt_type, json.dumps(ai_response), now))
+    """, (interaction_id, active_uid, req.material_id, req.selected_text, req.prompt_type, json.dumps(ai_response), now))
     conn.commit()
     conn.close()
 

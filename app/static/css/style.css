@@ -69,18 +69,19 @@ code, pre {
 
 /* Selection Floating Action Toolbar */
 .floating-selection-menu {
-  position: absolute;
-  z-index: 60;
+  position: fixed;
+  z-index: 9999;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   background: #0f172a;
   color: white;
   border-radius: 9999px;
-  box-shadow: 0 15px 30px rgba(0, 0, 0, 0.25);
-  transform: translate(-50%, -130%);
-  animation: popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 20px 35px -5px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  transform: translate(-50%, -100%);
+  animation: popIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: auto;
 }
 
 @keyframes popIn {
